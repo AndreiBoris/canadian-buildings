@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint format format-raw typecheck test lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets format format-raw typecheck test lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -80,10 +80,11 @@ help:
 	  '' \
 	  'Quality gate:' \
 	  '' \
-	  '  make verify       Run stale check, lint, typecheck and tests (sandbox-aware)' \
+	  '  make verify       Run stale check, secrets, lint, typecheck and tests (sandbox-aware)' \
 	  '  make verify-raw   Run the checks without sandbox delegation' \
 	  '  make format       Format Python and TOML (sandbox-aware, mutating)' \
 	  '  make lint         Run static checks' \
+	  '  make secrets      Scan the working tree for secrets (betterleaks)' \
 	  '  make typecheck    Run pyrefly' \
 	  '  make test         Run pytest from /opt/venv' \
 	  '  make sbx-accept   Run the baked-toolchain acceptance checks' \
@@ -174,7 +175,7 @@ verify:
 	  exit 1; \
 	fi
 
-verify-raw: stale-guard lint typecheck test
+verify-raw: stale-guard secrets lint typecheck test
 
 stale-guard:
 	@expected="$(SANDBOX_HASH)"; \
@@ -194,14 +195,19 @@ lint:
 	ruff format --check .
 	yamllint . .yamllint .yamlfmt
 	yamlfmt -lint . .yamlfmt
-	check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/branch-name.yml
-	check-jsonschema --builtin-schema custom.github-workflows-require-timeout .github/workflows/branch-name.yml
+	check-jsonschema --builtin-schema vendor.github-workflows \
+	  $$(git ls-files -co --exclude-standard -- '.github/workflows/*.yml' '.github/workflows/*.yaml')
+	check-jsonschema --builtin-schema custom.github-workflows-require-timeout \
+	  $$(git ls-files -co --exclude-standard -- '.github/workflows/*.yml' '.github/workflows/*.yaml')
 	check-jsonschema --builtin-schema vendor.github-issue-forms .github/ISSUE_TEMPLATE/work-item.yml
 	taplo fmt --check
 	actionlint
 	hadolint --failure-threshold warning development/sandbox/opencode-strict/opencode.dockerfile
-	shellcheck $$(git ls-files '*.sh') .githooks/pre-commit .githooks/pre-push .githooks/lib/branch-name.sh
-	betterleaks dir .
+	shellcheck $$(git ls-files -co --exclude-standard -- '*.sh') .githooks/pre-commit .githooks/pre-push .githooks/lib/branch-name.sh
+
+# Secret scanning is separate from lint so CI can fail and annotate it on its own.
+secrets:
+	betterleaks dir --redact --no-banner .
 
 # Mutating formatter. Delegates into the sandbox because ruff and taplo are not
 # assumed to exist on the host.

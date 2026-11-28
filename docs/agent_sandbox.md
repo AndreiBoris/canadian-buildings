@@ -252,12 +252,13 @@ sandbox and delegates automatically when invoked from the host.
 
 ### Quality gate
 
-`make verify` runs the pre-commit checks: stale-image guard, lint, typecheck, and
-tests. Inside the sandbox it runs directly. On the host it delegates into the
-sandbox, so the checks always use the baked toolchain and never run natively on
-macOS. The guard compares the current content hash with
+`make verify` runs the pre-commit checks: stale-image guard, secret scan, lint,
+typecheck, and tests. Inside the sandbox it runs directly. On the host it
+delegates into the sandbox, so the checks always use the baked toolchain and
+never run natively on macOS. The guard compares the current content hash with
 `/etc/opencode/sandbox.hash` and fails fast when the working tree no longer
-matches the running image.
+matches the running image. CI builds the same image and runs the same targets on
+every PR and `main` push; see [`ci.md`](ci.md).
 
 `make format` is the mutating counterpart (`ruff format` + `taplo fmt`). It also
 delegates into the sandbox when invoked from the host.

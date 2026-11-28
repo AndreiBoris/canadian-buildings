@@ -3,7 +3,7 @@
 # Install the opencode-strict sandbox kit into the local sbx kit directory.
 #
 # Copies config files (located next to this script) plus the locked Python
-# project files into ~/.config/sbx-kits/opencode/ on macOS.
+# project files into ~/.config/sbx-kits/opencode/, or KIT_TARGET_DIR when set.
 #
 # This is the main kit staging path for `make sbx` and `make sbx-new`.
 #
