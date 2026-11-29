@@ -11,3 +11,8 @@ def select_one() -> int:
     if row is None:
         raise RuntimeError("DuckDB returned no rows for SELECT 1")
     return int(row[0])
+
+import os
+
+def seed_type_error() -> int:
+    return "nope"
