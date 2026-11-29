@@ -82,13 +82,15 @@ worktree.
 - Additional `Not planned` (Won't fix) and `Duplicate` statuses are also available 
 
 ## 9. Workflow: Pre-Commit Quality Gate
-- Run "linter → type checker → tests before every commit"
+- Run "secret scan → linter → type checker → tests before every commit"
 - `make verify` runs the gate. Inside the sandbox it runs directly; from the host
   it delegates into the sandbox, starting a stopped sandbox on demand. A sandbox
   that does not exist fails closed — create it with `make sbx-new`.
 - The `.githooks/pre-commit` hook calls `make verify`; there is no skip-if-missing
   fallback. `git commit --no-verify` remains git's own escape hatch.
-- Baked tools for the first two stages: `ruff`, `yamllint`, `taplo`, `yamlfmt`, `pyrefly`
+- CI builds the same baked image and runs the same targets on every PR and
+  `main` push; see `docs/ci.md`.
+- Baked tools for the lint and type-check stages: `ruff`, `yamllint`, `taplo`, `yamlfmt`, `pyrefly`
 - Test runner is pytest from the locked `/opt/venv`, built from `uv.lock`
   (baked inventory: §2; dependency plan: `docs/agent_sandbox.md`)
 
