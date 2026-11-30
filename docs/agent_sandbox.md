@@ -1,3 +1,7 @@
+---
+doc_authority: fact
+---
+
 # Agent Sandbox using Docker Sandboxes (sbx)
 
 ## Main Usage

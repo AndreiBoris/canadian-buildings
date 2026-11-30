@@ -1,3 +1,7 @@
+---
+doc_authority: fact
+---
+
 # Git Branches
 
 Please use structured slash-and-kebab-case format:  
@@ -9,6 +13,7 @@ Examples:
 * fix/auth-token-refresh-race  
 * refactor/duckdb-parquet-partitioning  
 * chore/upgrade-sqlmesh-deps
+* ai/docs-sync
 
 ### **Core Rules That Hold Up in Practice**
 

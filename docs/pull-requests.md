@@ -1,3 +1,7 @@
+---
+doc_authority: intent
+---
+
 # Pull Request Format
 
 A ticket defines **what to build and how to prove it**. A PR captures **what
