@@ -6,7 +6,8 @@ doc_authority: fact
 
 The `Quality Gate` workflow (`.github/workflows/quality-gate.yml`) runs the same
 checks as the local pre-commit gate on every pull request and every push to
-`main`.
+`main`. A separate `Secrets` workflow scans commit history on the same events;
+see [Secrets history workflow](#secrets-history-workflow).
 
 ## Triggers and permissions
 
@@ -35,6 +36,56 @@ The first step stages the sandbox kit with
 `development/sandbox/opencode-strict/apply-rules.sh` into `$RUNNER_TEMP/sbx-kit`,
 then builds `opencode.dockerfile` from that directory.
 
+## Secrets history workflow
+
+`.github/workflows/secrets.yml` is the server-side backstop for secrets that
+bypass the local hook. It runs on every pull request and every push to `main`.
+
+| Event | Range | Behaviour |
+| --- | --- | --- |
+| `pull_request` | `base.sha..head.sha` | Scans the PR commits. A superseded PR run is cancelled. |
+| `push` to `main` | `HEAD` | Scans all history reachable from the pushed commit. |
+
+The checkout uses `fetch-depth: 0` so both base and head remain available. The
+workflow verifies both SHAs with `git cat-file` and fails when the selected
+range is empty. Do not use `--log-opts="..HEAD"`: `..HEAD` means `HEAD..HEAD`
+and scans zero commits.
+
+The scan runs the pinned `ghcr.io/betterleaks/betterleaks:v1.9.0` image by
+digest as the runner UID/GID, with `--network none`, `--redact --verbose`,
+`--report-format sarif`, and `--report-path /out/betterleaks.sarif`. The
+checkout is mounted read-only; the SARIF and log are written under
+`$RUNNER_TEMP/betterleaks`. The job uses `actions: read`, `contents: read`, and
+`security-events: write`.
+
+### Config guard
+
+Betterleaks 1.9.0 auto-discovers a repository `.betterleaks.toml` or
+`.gitleaks.toml` and honors ignore files. Until #3 adds a reviewed config, the
+workflow fails if any of these exist:
+
+`.betterleaks.toml`, `.gitleaks.toml`, `.betterleaksignore`, `.gitleaksignore`.
+
+The guard also rejects dangling symlinks. When #3 lands, the workflow should
+pass a config extracted from `origin/main` or the PR base SHA, never the
+untrusted PR tree. Inline `# gitleaks:allow` / `# betterleaks:allow` comments
+are also honored by default; #3 owns whether to pass `--ignore-gitleaks-allow`.
+
+### SARIF and code scanning
+
+SARIF upload is enabled by default for public repositories. For private or
+internal repositories, set the repository variable
+`ENABLE_CODE_SCANNING=true` after enabling GitHub Code Security / Advanced
+Security. Leave it unset to keep the SARIF artifact only. Set it to `false` to
+disable SARIF upload entirely.
+
+Fork pull requests skip SARIF upload because the token is read-only; the
+`betterleaks-report` artifact is still uploaded. Upload failures are
+non-fatal (`continue-on-error`) and never mask a failed secret scan. The
+artifact contains `betterleaks.sarif` and the redacted `betterleaks.log` and is
+retained for 7 days. The report is uploaded only when the scan actually ran; a
+cancelled run or an early guard failure does not try to upload missing files.
+
 ## Why CI builds the sandbox image
 
 The Dockerfile `ARG`s and `uv.lock` are the single source of truth for tool and
@@ -54,8 +105,9 @@ cannot drift.
 
 The gate containers run with `--network none` and `USE_FIXTURES=true`. The gate
 is expected to pass without external calls; an accidental network dependency
-fails CI instead of passing silently. The image build itself still needs network
-to pull base images and packages.
+fails CI instead of passing silently. The `Secrets` history scan also runs with
+`--network none`. The image build itself still needs network to pull base
+images and packages.
 
 ## Failure output
 
@@ -70,6 +122,10 @@ Each target is teed to `$RUNNER_TEMP/quality-gate/<target>.log` under
 - `RUFF_OUTPUT_FORMAT=github` gives ruff findings line-accurate annotations.
 - Secret-scan output is redacted (`--redact`) and the summary never echoes the
   secrets log.
+
+The `Secrets` workflow uploads `betterleaks-report` when the scan runs, whether
+it passes or fails. The artifact contains the SARIF report and the redacted
+verbose log; a cancelled run or an early guard failure does not upload it.
 
 ## Reproduce locally
 
@@ -100,28 +156,56 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
   -c 'exec make --no-print-directory verify'
 ```
 
+The history scan can be reproduced locally with the same betterleaks flags:
+
+```bash
+# PR range
+betterleaks git --log-opts="$(git merge-base origin/main HEAD)..HEAD" \
+  --redact --verbose --report-format sarif \
+  --report-path /tmp/betterleaks.sarif .
+
+# Main history
+betterleaks git --log-opts=HEAD \
+  --redact --verbose --report-format sarif \
+  --report-path /tmp/betterleaks.sarif .
+```
+
 ## Tool versions
 
-Versions live only in `development/sandbox/opencode-strict/opencode.dockerfile`.
-The workflow includes a toolchain-version step that prints ruff, pyrefly,
-yamllint, check-jsonschema, taplo, yamlfmt, actionlint, hadolint, shellcheck,
-betterleaks, Python, and pytest versions to the job log for comparison with
-`make sbx-accept`.
+Gate tool versions live in
+`development/sandbox/opencode-strict/opencode.dockerfile`. The `Secrets`
+workflow pins its own betterleaks image by digest; bump the Dockerfile version
+and the workflow version/digest together. The quality-gate workflow includes a
+toolchain-version step that prints ruff, pyrefly, yamllint, check-jsonschema,
+taplo, yamlfmt, actionlint, hadolint, shellcheck, betterleaks, Python, and
+pytest versions to the job log for comparison with `make sbx-accept`.
 
 ## Secret scanning scope
 
 `make secrets` runs `betterleaks dir --redact --no-banner .`, which scans the
-working tree of the checked-out commit. It does not scan commit history. A
-secret added and removed within the same PR is not detected by the tree scan.
+working tree of the checked-out commit. It is the local-parity check in
+`quality-gate`.
 
-History and commit-range scanning belong to #20. This ticket covers the required
-per-PR working-tree scan only.
+The `Secrets` workflow scans commit history: the PR range `base.sha..head.sha`
+and all `main` history with `HEAD`. This catches a secret added and later
+removed within a PR, which the working-tree scan cannot see.
+
+Keeping both is intentional. The tree scan catches content that survives in the
+checked-out tree, while the history scan catches commits that no longer appear
+in the final tree. A secret introduced only during a merge-conflict resolution is
+not shown by plain `git log -p`; the tree scan covers it while it remains, and
+this merge-conflict gap is a known limitation.
+
+Config, allowlists, baselines, and inline allow-comment policy belong to #3. The
+local pre-commit staged scan belongs to #21.
 
 ## Required check
 
-After the first green run, a maintainer should add `quality-gate` as a required
-status check in the repository ruleset. The workflow cannot enforce itself until
-that is set.
+The `quality-gate` and `secrets` checks should both be required on `main`. The
+`secrets` check is the history backstop; `quality-gate` keeps the working-tree
+scan and the rest of the gate. After the first green `secrets` run, a maintainer
+adds it to the repository ruleset and records the exact check name in the PR
+template. The workflow cannot enforce itself until that is set.
 
 Pull requests from forks run untrusted code (including the Dockerfile build) on
 an ephemeral runner with no secrets and a read-only token.
@@ -132,3 +216,6 @@ an ephemeral runner with no secrets and a read-only token.
 - A multi-version Python matrix; the sandbox has one fixed interpreter.
 - The sandbox runtime's negative network checks; those belong to the sandbox
   acceptance path, not CI.
+- A betterleaks config, allowlist, baseline, or inline allow-comment policy (#3).
+- The local pre-commit staged scan (#21).
+- Upgrading betterleaks to v1.10+/v2; the scan and reporting contract changes.
