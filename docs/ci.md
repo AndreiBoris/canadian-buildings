@@ -1,3 +1,7 @@
+---
+doc_authority: fact
+---
+
 # Continuous Integration
 
 The `Quality Gate` workflow (`.github/workflows/quality-gate.yml`) runs the same

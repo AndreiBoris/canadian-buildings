@@ -1,4 +1,11 @@
-# Architecture Diagrams
+---
+doc_authority: intent
+---
+
+# Target Architecture
+
+> **Status:** Target design — not implemented. Implementation status is tracked
+> by project milestones.
 
 ## System & Boundary Map
 

@@ -1,3 +1,7 @@
+---
+doc_authority: intent
+---
+
 # Ticket Format
 
 How we write GitHub issues for this repository. A ticket states **what to build

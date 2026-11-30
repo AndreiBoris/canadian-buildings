@@ -1,3 +1,7 @@
+---
+doc_authority: intent
+---
+
 # MLOps Canada Construction — Agent Context
 
 ## 1. System Overview
@@ -5,8 +9,11 @@
 
 ## 2. Core Tech Stack
 
-**Application stack** — TBD. Runtime, frontend, and data layer are not chosen yet;
-don't infer them from the sandbox image.
+**Application stack** — designed, not built. The target architecture is
+`docs/architecture.md` (DuckDB + SQLMesh, Dagster, Iceberg/Lakekeeper, Garage S3,
+Redpanda, LanceDB, etc.). None of it is implemented yet; do not infer that a
+component exists because it is in the target design or the sandbox image. The
+only implemented stack is the sandbox toolchain below.
 
 **Sandbox toolchain** — baked into the image at build time and fixed at runtime.
 The sandbox allow-list is only `openrouter.ai`, `opencode.ai`, and `mcp.exa.ai`, so
@@ -24,21 +31,36 @@ these are the only tools available. Full versions and the add-a-tool procedure:
 | Secrets | betterleaks |
 | Tests | pytest from the locked `/opt/venv` (built from `uv.lock`) |
 
-## 3. Documentation Structure
-  ├── docs/
-  │   ├── INDEX.md              # Entry point — maps every doc and its status
-  │   ├── specs/                # High-level specifications (dated, supersession chain)
-  │   │   ├── INDEX.md          # Navigation hub: active spec, superseded specs
-  │   │   └── YYYY-MM-DD-*.md   # Dated spec files with YAML front matter
-  │   └── development/          # Developer guides (worktrees, stacking, evidence, etc.)
-Each spec file has YAML front matter: `title`, `status` (draft/active/superseded), `date`, `supersedes`/`superseded_by`.
+## 3. Documentation
+
+Documentation lives in `docs/` and `AGENTS.md`. Each doc declares its authority
+in YAML front matter:
+
+```yaml
+---
+doc_authority: fact   # or intent
+---
+```
+
+- `fact` — the doc describes the current repository and may be updated to match
+  code, config, and workflows. The scheduled docs bot may edit these.
+- `intent` — the doc states design, policy, or process. Humans own it. The bot
+  may report drift but must not edit it.
+
+`AGENTS.md` is `intent`. The docs bot’s operating manual is
+`docs/docs-bot.md`; one-time setup and fork instructions are in `docs/setup.md`.
+
+Phase and spec tracking lives in GitHub Projects. Do not scaffold empty
+`docs/specs/` or `docs/development/` directories or promise docs that are not
+written. If a component later needs a detailed Markdown spec, add it then, with
+front matter.
 
 ## 4. Operational Constraints (generalized principles)
 1. **Separation of concerns** — UI files are thin wiring; domain logic lives in separate modules
 2. **No secrets in output** — API keys, tokens, credentials never rendered, logged, or echoed
 3. **Python/scripts own the numbers** — critical values computed by deterministic code, LLM output is advisory
 4. **Determinism settings** — temperature=0, fixed seed (advisory); never set require_parameters
-5. **The human owns the remote** — pushing and all remote work (`git push`, `git fetch`, `gh`, PRs) is always done by the human. Commit locally and stop; never ask whether to push.
+5. **The human owns the remote** — pushing and all remote work (`git push`, `git fetch`, `gh`, PRs) is always done by the human. Commit locally and stop; never ask whether to push. Exception: the scheduled docs bot runs in CI. Its agent step has no GitHub credentials; a deterministic publisher opens draft PRs with a dedicated GitHub App token. This exception does not apply to agents working in local worktrees.
 6. **No runtime installs** — the sandbox network is allow-listed, so `pip install`,
    `uv add`, `uv sync`, `uv tool install`, `uvx <tool>`, and `npm install` all fail
    closed. If a tool is missing, stop and report it. Adding one means editing
