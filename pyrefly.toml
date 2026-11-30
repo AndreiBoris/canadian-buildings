@@ -1,0 +1,3 @@
+project-includes = ["src", "tests", "development/docs_bot"]
+search-path = ["src", "development"]
+python-version = "3.14"

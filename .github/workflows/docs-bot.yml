@@ -1,0 +1,420 @@
+name: Docs Bot
+
+on:
+  schedule:
+    - cron: "23 13 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run the bot and gate, but do not open a PR"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: docs-bot
+  cancel-in-progress: false
+
+env:
+  DOCS_BOT_IMAGE: "canadian-buildings-docs-bot:${{ github.sha }}"
+  DOCS_BOT_MODEL: ${{ vars.DOCS_BOT_MODEL || 'openrouter/deepseek/deepseek-v4.1-flash-1017' }}
+  DOCS_BOT_LOOKBACK: ${{ vars.DOCS_BOT_LOOKBACK || '36 hours' }}
+  DOCS_BOT_BRANCH: ${{ vars.DOCS_BOT_BRANCH || 'ai/docs-sync' }}
+  DOCS_BOT_MODE: ${{ vars.DOCS_BOT_MODE || 'pr' }}
+
+jobs:
+  preflight:
+    name: preflight
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.DOCS_BOT_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      base_sha: ${{ steps.base.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate configuration
+        env:
+          OPENROUTER_KEY_PRESENT: ${{ secrets.OPENROUTER_DOCS_BOT_KEY != '' }}
+        run: |-
+          set -euo pipefail
+          case "$DOCS_BOT_MODE" in
+            pr | dry-run) ;;
+            *)
+              echo "::error::DOCS_BOT_MODE must be 'pr' or 'dry-run'"
+              exit 1
+              ;;
+          esac
+          source .githooks/lib/branch-name.sh
+          validate_branch "$DOCS_BOT_BRANCH"
+          if [[ ! "$DOCS_BOT_LOOKBACK" =~ ^[0-9]+\ (hours?|days?)$ ]]; then
+            echo "::error::DOCS_BOT_LOOKBACK must look like '36 hours'"
+            exit 1
+          fi
+          if [[ ! "$DOCS_BOT_MODEL" =~ ^openrouter/[^#]+(#.+)?$ ]]; then
+            echo "::error::DOCS_BOT_MODEL must be an openrouter/... model"
+            exit 1
+          fi
+          if [ "$OPENROUTER_KEY_PRESENT" != "true" ]; then
+            echo "::error::OPENROUTER_DOCS_BOT_KEY is not set"
+            exit 1
+          fi
+
+      - name: Check publish secrets
+        if: >-
+          ${{ inputs.dry_run != true && vars.DOCS_BOT_MODE != 'dry-run' }}
+        env:
+          CLIENT_ID_PRESENT: ${{ secrets.DOCS_BOT_CLIENT_ID != '' }}
+          APP_PRIVATE_KEY_PRESENT: ${{ secrets.DOCS_BOT_APP_PRIVATE_KEY != '' }}
+        run: |-
+          set -euo pipefail
+          if [ "$CLIENT_ID_PRESENT" != "true" ]; then
+            echo "::error::DOCS_BOT_CLIENT_ID is not set"
+            exit 1
+          fi
+          if [ "$APP_PRIVATE_KEY_PRESENT" != "true" ]; then
+            echo "::error::DOCS_BOT_APP_PRIVATE_KEY is not set"
+            exit 1
+          fi
+
+      - name: Decide whether to run
+        id: decide
+        run: |-
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Manual run; bypassing the lookback check." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          changed="$(git log --since="$DOCS_BOT_LOOKBACK" --pretty=format: --name-only \
+            -- . ':(exclude)docs/**' | grep -v '^$' || true)"
+          if [ -z "$changed" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No non-doc commits in the last $DOCS_BOT_LOOKBACK; skipping." \
+              >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Non-doc commits found in the last $DOCS_BOT_LOOKBACK." \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Record base commit
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  agent:
+    name: agent
+    needs: preflight
+    if: ${{ needs.preflight.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build trusted sandbox image
+        uses: ./.github/actions/build-sandbox-image
+        with:
+          image: ${{ env.DOCS_BOT_IMAGE }}
+          cache-scope: docs-bot
+
+      - name: Prepare agent workspace
+        run: |-
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/agent-work"
+          mkdir -p "$RUNNER_TEMP/agent-work/.docs-bot"
+          rsync -a --exclude=.git --exclude=.docs-bot \
+            "$GITHUB_WORKSPACE/" "$RUNNER_TEMP/agent-work/"
+
+      - name: Validate OpenCode config
+        run: |-
+          set -euo pipefail
+          docker run --rm --network none \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "$GITHUB_WORKSPACE/development/docs_bot/opencode.json:/etc/opencode/opencode.json:ro" \
+            --entrypoint opencode \
+            "$DOCS_BOT_IMAGE" \
+            --standalone debug agents > "$RUNNER_TEMP/agents.json"
+          jq -e '.[] | select(.id == "docs-sync")' "$RUNNER_TEMP/agents.json" > /dev/null
+
+      - name: Build prompt
+        run: |-
+          set -euo pipefail
+          {
+            echo "# Run context"
+            echo
+            echo "- Repository: $GITHUB_REPOSITORY"
+            echo "- Base commit: $(git rev-parse HEAD)"
+            echo "- Trigger: $GITHUB_EVENT_NAME"
+            echo "- Lookback: $DOCS_BOT_LOOKBACK"
+            echo
+            echo "## Non-doc commits in the lookback"
+            git log --since="$DOCS_BOT_LOOKBACK" --pretty=format:'- %h %s' \
+              --name-status -- . ':(exclude)docs/**' \
+              > "$RUNNER_TEMP/recent-commits.txt" 2>/dev/null || true
+            echo "<recent_commits>"
+            head -n 200 "$RUNNER_TEMP/recent-commits.txt"
+            if [ "$(wc -l < "$RUNNER_TEMP/recent-commits.txt")" -gt 200 ]; then
+              echo "... truncated at 200 lines ..."
+            fi
+            echo "</recent_commits>"
+            echo
+            echo "## Doc authority manifest"
+            while IFS= read -r file; do
+              authority="$(awk 'NR == 1 && $0 == "---" { fm = 1; next }
+                fm && $0 == "---" { exit }
+                fm && /^doc_authority:/ { print $2; exit }' "$file")"
+              printf -- "- %s: %s\n" "$file" "${authority:-MISSING}"
+            done < <(find docs -type f -name '*.md' | sort)
+            agents_authority="$(awk 'NR == 1 && $0 == "---" { fm = 1; next }
+              fm && $0 == "---" { exit }
+              fm && /^doc_authority:/ { print $2; exit }' AGENTS.md)"
+            printf -- "- AGENTS.md: %s\n" "${agents_authority:-MISSING}"
+            echo
+            cat development/docs_bot/prompt.md
+          } > "$RUNNER_TEMP/docs-bot-prompt.md"
+
+      - name: Run docs sync agent
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_DOCS_BOT_KEY }}
+        run: |-
+          set -euo pipefail
+          base_short="$(git rev-parse --short HEAD)"
+          timeout --kill-after=30s 12m docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=512m \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --memory 2g --cpus 2 --pids-limit 256 \
+            -e HOME=/tmp \
+            -e XDG_CONFIG_HOME=/tmp/.config \
+            -e XDG_DATA_HOME=/tmp/.local/share \
+            -e XDG_CACHE_HOME=/tmp/.cache \
+            -e XDG_STATE_HOME=/tmp/.local/state \
+            -e OPENROUTER_API_KEY \
+            -e OPENCODE_DISABLE_PROJECT_CONFIG=1 \
+            -e OPENCODE_DISABLE_CLAUDE_CODE=1 \
+            -e OPENCODE_DISABLE_FREE_MODELS=1 \
+            -e NO_COLOR=1 \
+            -e CI=true \
+            -v "$RUNNER_TEMP/agent-work:/workspace" \
+            -w /workspace \
+            -v "$GITHUB_WORKSPACE/development/docs_bot/opencode.json:/etc/opencode/opencode.json:ro" \
+            --entrypoint opencode \
+            "$DOCS_BOT_IMAGE" \
+            run --standalone --agent docs-sync --model "$DOCS_BOT_MODEL" \
+              --archived --format json --title "docs-sync $base_short" \
+              "$(cat "$RUNNER_TEMP/docs-bot-prompt.md")" \
+            > "$RUNNER_TEMP/agent-output.jsonl" 2> "$RUNNER_TEMP/agent-stderr.log"
+
+      - name: Package artifact
+        if: ${{ !cancelled() }}
+        run: |-
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/docs-bot-artifact"
+          tar -czf "$RUNNER_TEMP/docs-bot-artifact/docs-bot-worktree.tgz" \
+            -C "$RUNNER_TEMP/agent-work" .
+          cp "$RUNNER_TEMP/docs-bot-prompt.md" "$RUNNER_TEMP/docs-bot-artifact/"
+          cp "$RUNNER_TEMP/agents.json" "$RUNNER_TEMP/docs-bot-artifact/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/agent-output.jsonl" "$RUNNER_TEMP/docs-bot-artifact/" \
+            2>/dev/null || true
+          cp "$RUNNER_TEMP/agent-stderr.log" "$RUNNER_TEMP/docs-bot-artifact/" \
+            2>/dev/null || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: docs-bot-worktree
+          path: ${{ runner.temp }}/docs-bot-artifact
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: [preflight, agent]
+    if: ${{ needs.preflight.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build trusted sandbox image
+        uses: ./.github/actions/build-sandbox-image
+        with:
+          image: ${{ env.DOCS_BOT_IMAGE }}
+          cache-scope: docs-bot
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: docs-bot-worktree
+          path: ${{ runner.temp }}/docs-bot-artifact
+
+      - name: Extract candidate tree
+        run: |-
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/agent-work"
+          tar -xzf "$RUNNER_TEMP/docs-bot-artifact/docs-bot-worktree.tgz" \
+            -C "$RUNNER_TEMP/agent-work"
+
+      - name: Gatekeeper check
+        env:
+          DOCS_BOT_MAX_FILES: ${{ vars.DOCS_BOT_MAX_FILES }}
+          DOCS_BOT_MAX_ADDED: ${{ vars.DOCS_BOT_MAX_ADDED }}
+          DOCS_BOT_MAX_DELETED: ${{ vars.DOCS_BOT_MAX_DELETED }}
+          DOCS_BOT_MAX_DIFF: ${{ vars.DOCS_BOT_MAX_DIFF }}
+          DOCS_BOT_MAX_REPORT_LINES: ${{ vars.DOCS_BOT_MAX_REPORT_LINES }}
+          DOCS_BOT_MAX_REPORT_BYTES: ${{ vars.DOCS_BOT_MAX_REPORT_BYTES }}
+        run: |-
+          set -euo pipefail
+          PYTHONPATH=development python3 -m docs_bot.gatekeeper check \
+            --base "$GITHUB_WORKSPACE" \
+            --candidate "$RUNNER_TEMP/agent-work" \
+            --json-out "$RUNNER_TEMP/gate.json"
+
+      - name: Scan agent report
+        run: |-
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/report-scan"
+          cp "$RUNNER_TEMP/agent-work/.docs-bot/report.md" \
+            "$RUNNER_TEMP/report-scan/report.md"
+          docker run --rm --network none \
+            -v "$RUNNER_TEMP/report-scan:/scan:ro" \
+            --entrypoint betterleaks "$DOCS_BOT_IMAGE" \
+            dir --redact --no-banner /scan
+
+      - name: Stop when there are no factual edits
+        id: changes
+        run: |-
+          set -euo pipefail
+          if [ "$(jq '.files | length' "$RUNNER_TEMP/gate.json")" -eq 0 ]; then
+            report="$(PYTHONPATH=development python3 -m docs_bot.sanitize_report \
+              --report "$RUNNER_TEMP/agent-work/.docs-bot/report.md")"
+            {
+              echo "## Docs bot: no factual edits"
+              echo
+              printf '%s\n' "$report"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Apply validated files
+        if: ${{ steps.changes.outputs.has_changes == 'true' }}
+        run: |-
+          set -euo pipefail
+          PYTHONPATH=development python3 -m docs_bot.gatekeeper apply \
+            --base "$GITHUB_WORKSPACE" \
+            --candidate "$RUNNER_TEMP/agent-work" \
+            --manifest "$RUNNER_TEMP/gate.json"
+
+      - name: Quality gate
+        if: ${{ steps.changes.outputs.has_changes == 'true' }}
+        run: QUALITY_GATE_IMAGE="$DOCS_BOT_IMAGE" development/ci/run-gate.sh verify
+
+      - name: Build PR body
+        if: ${{ steps.changes.outputs.has_changes == 'true' }}
+        run: |-
+          set -euo pipefail
+          PYTHONPATH=development python3 -m docs_bot.pr_body \
+            --gate "$RUNNER_TEMP/gate.json" \
+            --report "$RUNNER_TEMP/agent-work/.docs-bot/report.md" \
+            --trigger "$GITHUB_EVENT_NAME" \
+            --base-sha "${{ needs.preflight.outputs.base_sha }}" \
+            --out "$RUNNER_TEMP/pr-body.md"
+
+      - name: Dry-run summary
+        if: >-
+          ${{ steps.changes.outputs.has_changes == 'true'
+              && (inputs.dry_run == true || vars.DOCS_BOT_MODE == 'dry-run') }}
+        run: |-
+          set -euo pipefail
+          {
+            echo "## Docs bot dry-run"
+            echo
+            cat "$RUNNER_TEMP/pr-body.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Mint GitHub App token
+        if: >-
+          ${{ steps.changes.outputs.has_changes == 'true'
+              && inputs.dry_run != true
+              && vars.DOCS_BOT_MODE != 'dry-run' }}
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.DOCS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.DOCS_BOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Get GitHub App user ID
+        id: get-user-id
+        if: >-
+          ${{ steps.changes.outputs.has_changes == 'true'
+              && inputs.dry_run != true
+              && vars.DOCS_BOT_MODE != 'dry-run' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |-
+          set -euo pipefail
+          user_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          [[ "$user_id" =~ ^[0-9]+$ ]]
+          echo "user-id=${user_id}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish draft PR
+        if: >-
+          ${{ steps.changes.outputs.has_changes == 'true'
+              && inputs.dry_run != true
+              && vars.DOCS_BOT_MODE != 'dry-run' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          BOT_USER_ID: ${{ steps.get-user-id.outputs.user-id }}
+        run: |-
+          set -euo pipefail
+          mapfile -t files < <(jq -r '.files[].path' "$RUNNER_TEMP/gate.json")
+          gh auth setup-git
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${BOT_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git checkout -B "$DOCS_BOT_BRANCH"
+          git add -- "${files[@]}"
+          git commit -m "docs(repo): sync documentation with repository state"
+          git push --force origin "HEAD:refs/heads/$DOCS_BOT_BRANCH"
+
+          existing="$(gh pr list --head "$DOCS_BOT_BRANCH" --state open \
+            --json number --jq '.[0].number // empty')"
+          title="docs(repo): sync documentation with repository state"
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+            pr_url="$(gh pr view "$existing" --json url --jq .url)"
+          else
+            gh pr create --draft --base main --head "$DOCS_BOT_BRANCH" \
+              --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
+            pr_url="$(gh pr view "$DOCS_BOT_BRANCH" --json url --jq .url)"
+          fi
+          {
+            echo "## Docs bot PR"
+            echo
+            echo "$pr_url"
+          } >> "$GITHUB_STEP_SUMMARY"
