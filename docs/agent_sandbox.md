@@ -256,13 +256,18 @@ sandbox and delegates automatically when invoked from the host.
 
 ### Quality gate
 
-`make verify` runs the pre-commit checks: stale-image guard, secret scan, lint,
-typecheck, and tests. Inside the sandbox it runs directly. On the host it
-delegates into the sandbox, so the checks always use the baked toolchain and
-never run natively on macOS. The guard compares the current content hash with
-`/etc/opencode/sandbox.hash` and fails fast when the working tree no longer
+`make verify` runs the pre-commit checks: stale-image guard, working-tree secret
+scan, lint, typecheck, and tests. Inside the sandbox it runs directly. On the
+host it delegates into the sandbox, so the checks always use the baked toolchain
+and never run natively on macOS. The guard compares the current content hash
+with `/etc/opencode/sandbox.hash` and fails fast when the working tree no longer
 matches the running image. CI builds the same image and runs the same targets on
 every PR and `main` push; see [`ci.md`](ci.md).
+
+`make secrets` scans the working tree and `make secrets-staged` scans the exact
+index payload. Both are sandbox-aware. The pre-commit hook runs
+`make secrets-staged` before `make verify`, so an index-only secret fails before
+the rest of the gate.
 
 `make format` is the mutating counterpart (`ruff format` + `taplo fmt`). It also
 delegates into the sandbox when invoked from the host.
@@ -275,8 +280,9 @@ install and its type information are visible. `make test` runs pytest from
   once the sandbox is up; expect a short boot delay.
 - A sandbox that **does not exist** fails closed. Create it with `make sbx` or
   `make sbx-new` and retry.
-- The `.githooks/pre-commit` hook calls `make verify`; there is no skip-if-missing
-  fallback. `git commit --no-verify` remains git's own escape hatch.
+- The `.githooks/pre-commit` hook calls `make secrets-staged` and then
+  `make verify`; there is no skip-if-missing fallback. `git commit --no-verify`
+  remains git's own escape hatch.
 
 ### Pinning the base image, Dockerfile frontend, and uv
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Reject commits on branches that do not follow docs/branches.md and run the
-# quality gate (lint, typecheck, tests).
+# Reject commits on branches that do not follow docs/branches.md, then check the
+# exact index payload and run the quality gate (lint, typecheck, tests).
 set -euo pipefail
 
 hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,6 +12,9 @@ branch="$(git symbolic-ref --quiet --short HEAD || true)"
 if [[ -n "$branch" ]]; then
   validate_branch "$branch"
 fi
+
+# Exact-index scan first: catches a secret that exists only in the index.
+make secrets-staged
 
 # Quality gate: delegates to the sandbox when run on the host.
 make verify

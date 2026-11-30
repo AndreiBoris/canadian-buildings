@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets format format-raw typecheck test lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-raw secrets-staged secrets-staged-raw format format-raw typecheck test lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -85,6 +85,7 @@ help:
 	  '  make format       Format Python and TOML (sandbox-aware, mutating)' \
 	  '  make lint         Run static checks' \
 	  '  make secrets      Scan the working tree for secrets (betterleaks)' \
+	  '  make secrets-staged  Scan staged changes for secrets (betterleaks)' \
 	  '  make typecheck    Run pyrefly' \
 	  '  make test         Run pytest from /opt/venv' \
 	  '  make sbx-accept   Run the baked-toolchain acceptance checks' \
@@ -156,26 +157,39 @@ uv-digest:
 uv-lock-digest:
 	@docker buildx imagetools inspect "ghcr.io/astral-sh/uv:$(UV_LOCK_TAG)" --format '{{json .Manifest.Digest}}' | tr -d '"'
 
+# Run a raw target in the sandbox, or directly when already inside it. The
+# second argument is non-empty only for the staged scan, which must receive
+# Git's hook environment (the temporary index from `git commit -a`).
+define run_in_sandbox
+@if [ -f /etc/opencode/sandbox ]; then \
+  $(MAKE) --no-print-directory $(1); \
+elif command -v "$(SBX)" >/dev/null 2>&1; then \
+  $(MAKE) --no-print-directory check-root check-hash || exit 1; \
+  if ! $(SBX) ls -q 2>/dev/null | grep -qx "$(SANDBOX_NAME)"; then \
+    echo "error: sandbox $(SANDBOX_NAME) does not exist or is stale — run 'make sbx'" >&2; \
+    exit 1; \
+  fi; \
+  set --; \
+  if [ -n "$(2)" ]; then \
+    if [ -n "$${GIT_INDEX_FILE:-}" ]; then set -- "$$@" "GIT_INDEX_FILE=$$GIT_INDEX_FILE"; fi; \
+    if [ -n "$${GIT_DIR:-}" ]; then set -- "$$@" "GIT_DIR=$$GIT_DIR"; fi; \
+    if [ -n "$${GIT_WORK_TREE:-}" ]; then set -- "$$@" "GIT_WORK_TREE=$$GIT_WORK_TREE"; fi; \
+  fi; \
+  $(SBX) exec "$(SANDBOX_NAME)" -- env "$$@" bash -lc 'cd "$(CURDIR)" && make --no-print-directory $(1)'; \
+else \
+  echo "error: not inside the sandbox and '$(SBX)' is not on PATH" >&2; \
+  echo "       start the sandbox with 'make sbx' and retry" >&2; \
+  exit 1; \
+fi
+endef
+
 # Quality gate. Inside the sandbox this runs directly; on the host it delegates
 # into the sandbox so the toolchain lives in one place. A stopped sandbox is
 # started on demand; a sandbox that does not exist fails closed.
 verify:
-	@if [ -f /etc/opencode/sandbox ]; then \
-	  $(MAKE) --no-print-directory verify-raw; \
-	elif command -v "$(SBX)" >/dev/null 2>&1; then \
-	  $(MAKE) --no-print-directory check-root check-hash || exit 1; \
-	  if ! $(SBX) ls -q 2>/dev/null | grep -qx "$(SANDBOX_NAME)"; then \
-	    echo "error: sandbox $(SANDBOX_NAME) does not exist or is stale — run 'make sbx'" >&2; \
-	    exit 1; \
-	  fi; \
-	  $(SBX) exec "$(SANDBOX_NAME)" -- bash -lc 'cd "$(CURDIR)" && make --no-print-directory verify'; \
-	else \
-	  echo "error: not inside the sandbox and '$(SBX)' is not on PATH" >&2; \
-	  echo "       start the sandbox with 'make sbx' and retry" >&2; \
-	  exit 1; \
-	fi
+	$(call run_in_sandbox,verify-raw)
 
-verify-raw: stale-guard secrets lint typecheck test
+verify-raw: stale-guard secrets-raw lint typecheck test
 
 stale-guard:
 	@expected="$(SANDBOX_HASH)"; \
@@ -207,24 +221,21 @@ lint:
 
 # Secret scanning is separate from lint so CI can fail and annotate it on its own.
 secrets:
-	betterleaks dir --redact --no-banner .
+	$(call run_in_sandbox,secrets-raw)
+
+secrets-raw:
+	betterleaks dir --redact --verbose --no-banner .
+
+secrets-staged:
+	$(call run_in_sandbox,secrets-staged-raw,git-env)
+
+secrets-staged-raw: stale-guard
+	betterleaks git --pre-commit --staged --redact --verbose --no-banner .
 
 # Mutating formatter. Delegates into the sandbox because ruff and taplo are not
 # assumed to exist on the host.
 format:
-	@if [ -f /etc/opencode/sandbox ]; then \
-	  $(MAKE) --no-print-directory format-raw; \
-	elif command -v "$(SBX)" >/dev/null 2>&1; then \
-	  $(MAKE) --no-print-directory check-root check-hash || exit 1; \
-	  if ! $(SBX) ls -q 2>/dev/null | grep -qx "$(SANDBOX_NAME)"; then \
-	    echo "error: sandbox $(SANDBOX_NAME) does not exist or is stale — run 'make sbx'" >&2; \
-	    exit 1; \
-	  fi; \
-	  $(SBX) exec "$(SANDBOX_NAME)" -- bash -lc 'cd "$(CURDIR)" && make --no-print-directory format-raw'; \
-	else \
-	  echo "error: not inside the sandbox and '$(SBX)' is not on PATH" >&2; \
-	  exit 1; \
-	fi
+	$(call run_in_sandbox,format-raw)
 
 format-raw:
 	ruff format .

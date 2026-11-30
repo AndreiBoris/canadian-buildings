@@ -114,39 +114,62 @@ git -C "$tmp" config user.email hooks@example.com
 git -C "$tmp" config user.name hooks
 git -C "$tmp" config core.hooksPath "$repo_root/.githooks"
 
-# The pre-commit hook runs the quality gate (`make verify`) after the branch
-# check. Stub the target so the gate succeeds in this throwaway repo and the
-# branch-name rule is what decides each commit. The marker file also proves the
-# hook still invokes the gate; if the target is renamed, this test fails.
-printf 'verify:\n\t@touch gate-ran\n' >"$tmp/Makefile"
+# The pre-commit hook runs `make secrets-staged` before `make verify` after the
+# branch check. Stub both targets with an order log so the tests prove the hook
+# contract, not just that a gate ran.
+printf 'secrets-staged:\n\t@echo staged >> order.log\nverify:\n\t@echo verify >> order.log\n' >"$tmp/Makefile"
 
 echo one >"$tmp/file"
 git -C "$tmp" add file
-if git -C "$tmp" commit -qm init >/dev/null 2>&1 && [[ -f "$tmp/gate-ran" ]]; then
-  report ok "commit on main is allowed and runs the quality gate"
+if git -C "$tmp" commit -qm init >/dev/null 2>&1; then
+  if [[ "$(cat "$tmp/order.log" 2>/dev/null || true)" == $'staged\nverify' ]]; then
+    report ok "commit on main scans staged changes before the quality gate"
+  else
+    report FAIL "commit on main ran the wrong hook order"
+  fi
 else
-  report FAIL "commit on main was blocked or skipped the quality gate"
+  report FAIL "commit on main was blocked"
 fi
 
 git -C "$tmp" checkout -q -b bad_name
 echo two >>"$tmp/file"
 git -C "$tmp" add file
-rm -f "$tmp/gate-ran"
+rm -f "$tmp/order.log"
 if git -C "$tmp" commit -qm bad >/dev/null 2>&1; then
   report FAIL "commit on bad_name was allowed"
-elif [[ -f "$tmp/gate-ran" ]]; then
+elif [[ -e "$tmp/order.log" ]]; then
   report FAIL "commit on bad_name was blocked by the gate, not the branch name"
 else
-  report ok "commit on bad_name is blocked before the quality gate"
+  report ok "commit on bad_name is blocked before the staged scan"
 fi
 
 git -C "$tmp" checkout -q -b chore/7-good-name
 echo three >>"$tmp/file"
 git -C "$tmp" add file
-if git -C "$tmp" commit -qm good >/dev/null 2>&1 && [[ -f "$tmp/gate-ran" ]]; then
-  report ok "commit on chore/7-good-name is allowed and runs the quality gate"
+rm -f "$tmp/order.log"
+if git -C "$tmp" commit -qm good >/dev/null 2>&1; then
+  if [[ "$(cat "$tmp/order.log" 2>/dev/null || true)" == $'staged\nverify' ]]; then
+    report ok "commit on chore/7-good-name scans staged changes before the quality gate"
+  else
+    report FAIL "commit on chore/7-good-name ran the wrong hook order"
+  fi
 else
-  report FAIL "commit on chore/7-good-name was blocked or skipped the quality gate"
+  report FAIL "commit on chore/7-good-name was blocked"
+fi
+
+# Fail fast: a staged secret must stop the hook before the quality gate runs.
+printf 'secrets-staged:\n\t@echo staged >> order.log\n\t@exit 1\nverify:\n\t@echo verify >> order.log\n' >"$tmp/Makefile"
+echo four >>"$tmp/file"
+git -C "$tmp" add file
+rm -f "$tmp/order.log"
+if git -C "$tmp" commit -qm blocked >/dev/null 2>&1; then
+  report FAIL "commit was allowed despite a failing staged scan"
+elif [[ ! -f "$tmp/order.log" ]] || ! grep -qx "staged" "$tmp/order.log"; then
+  report FAIL "staged scan was not invoked"
+elif grep -qx "verify" "$tmp/order.log"; then
+  report FAIL "quality gate ran after the staged scan failed"
+else
+  report ok "a failing staged scan aborts before the quality gate"
 fi
 
 echo
