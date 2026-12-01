@@ -1,5 +1,46 @@
+# Local data and storage volumes
+/data/
+/volumes/
+/landing/
+/warehouse/
+/serving/
+
+# Raw geospatial and tabular data
+*.parquet
+*.duckdb
+*.duckdb.wal
+*.gpkg
+*.pmtiles
+*.csv
+*.geojson
+*.shp
+*.dbf
+*.shx
+*.prj
+*.cpg
+*.zip
+
+# Keep intentional synthetic fixtures trackable (scoped to data rules above)
+!tests/fixtures/**
+
+# Python
 __pycache__/
 .pytest_cache/
 .ruff_cache/
 .venv/
 *.py[cod]
+
+# Environment and secrets
+.env
+.env.*
+!/.env.example
+
+# Logs
+*.log
+logs/
+
+# Coverage artifacts
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
