@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-raw secrets-staged secrets-staged-raw format format-raw typecheck test lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw typecheck test lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -84,6 +84,7 @@ help:
 	  '  make verify-raw   Run the checks without sandbox delegation' \
 	  '  make format       Format Python and TOML (sandbox-aware, mutating)' \
 	  '  make lint         Run static checks' \
+	  '  make secrets-config  Validate .betterleaks.toml (betterleaks)' \
 	  '  make secrets      Scan the working tree for secrets (betterleaks)' \
 	  '  make secrets-staged  Scan staged changes for secrets (betterleaks)' \
 	  '  make typecheck    Run pyrefly' \
@@ -204,7 +205,7 @@ stale-guard:
 	  exit 1; \
 	fi
 
-lint:
+lint: secrets-config-raw
 	ruff check .
 	ruff format --check .
 	yamllint . .yamllint .yamlfmt
@@ -223,14 +224,35 @@ lint:
 secrets:
 	$(call run_in_sandbox,secrets-raw)
 
-secrets-raw:
-	betterleaks dir --redact --verbose --no-banner .
+secrets-config:
+	$(call run_in_sandbox,secrets-config-raw)
+
+# Fail on an invalid config and on a valid TOML that resolves to zero rules
+# (for example, a dropped [extend] useDefault). The config is default-only by
+# policy; see docs/development/secrets.md.
+secrets-config-raw:
+	@set -euo pipefail; \
+	status=0; \
+	out="$$(betterleaks config check .betterleaks.toml 2>&1)" || status=$$?; \
+	printf '%s\n' "$$out"; \
+	if [ "$$status" -ne 0 ]; then exit "$$status"; fi; \
+	printf '%s\n' "$$out" | grep -Eq 'OK: [1-9][0-9]* rules' || { \
+	  echo "error: .betterleaks.toml resolves to zero rules; keep [extend] useDefault = true" >&2; \
+	  exit 1; \
+	}; \
+	grep -Eq '^[[:space:]]*useDefault[[:space:]]*=[[:space:]]*true' .betterleaks.toml || { \
+	  echo "error: .betterleaks.toml must keep [extend] useDefault = true" >&2; \
+	  exit 1; \
+	}
+
+secrets-raw: secrets-config-raw
+	betterleaks dir --config .betterleaks.toml --redact --verbose --no-banner .
 
 secrets-staged:
 	$(call run_in_sandbox,secrets-staged-raw,git-env)
 
-secrets-staged-raw: stale-guard
-	betterleaks git --pre-commit --staged --redact --verbose --no-banner .
+secrets-staged-raw: stale-guard secrets-config-raw
+	betterleaks git --pre-commit --staged --config .betterleaks.toml --redact --verbose --no-banner .
 
 # Mutating formatter. Delegates into the sandbox because ruff and taplo are not
 # assumed to exist on the host.

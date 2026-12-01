@@ -18,7 +18,7 @@ Closes #
 <!-- Exact commands run and the actual observed results matching the ticket's "Done When". -->
 - [ ] `<command>` — `<result>`
 - [ ] Offline fixture run (`USE_FIXTURES=true`) passes
-- [ ] `secrets` check is green (server-side history scan)
+- [ ] `make secrets` and the CI `secrets` check are green
 
 ### Pre-Merge Check
 - [ ] Updated `.env.example`, contracts, or `docs/architecture.md` if boundaries changed

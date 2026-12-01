@@ -116,6 +116,15 @@ worktree.
   remains git's own escape hatch.
 - CI builds the same baked image and runs the same targets on every PR and
   `main` push; see `docs/ci.md`.
+- Secret scanning uses `betterleaks` with the checked-in `.betterleaks.toml`;
+  `--config` is always passed explicitly. Modes, false positives, baselines,
+  and the finding playbook:
+  [`docs/development/secrets.md`](docs/development/secrets.md).
+- Agents must not add `betterleaks:allow` / `gitleaks:allow` comments or edit
+  `.betterleaks.toml` without explicit human approval in the pull request. Use
+  `# betterleaks:allow` only, never `gitleaks:allow`.
+- Never paste a detected raw value into prompts, chat, commit messages, or pull
+  request comments. Work from redacted output only.
 - Baked tools for the lint and type-check stages: `ruff`, `yamllint`, `taplo`, `yamlfmt`, `pyrefly`
 - Test runner is pytest from the locked `/opt/venv`, built from `uv.lock`
   (baked inventory: §2; dependency plan: `docs/agent_sandbox.md`)

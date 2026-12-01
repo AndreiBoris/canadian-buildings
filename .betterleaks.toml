@@ -1,0 +1,6 @@
+# Minimal, reviewed betterleaks config. Keep default-only unless a synthetic
+# fixture actually triggers a finding; see docs/development/secrets.md.
+betterleaksMinVersion = "v1.9.0"
+
+[extend]
+useDefault = true

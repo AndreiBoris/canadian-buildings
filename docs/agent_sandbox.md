@@ -265,9 +265,12 @@ matches the running image. CI builds the same image and runs the same targets on
 every PR and `main` push; see [`ci.md`](ci.md).
 
 `make secrets` scans the working tree and `make secrets-staged` scans the exact
-index payload. Both are sandbox-aware. The pre-commit hook runs
-`make secrets-staged` before `make verify`, so an index-only secret fails before
-the rest of the gate.
+index payload. Both are sandbox-aware and pass `--config .betterleaks.toml`
+explicitly. `make secrets-config` validates the config; `make lint` and
+`make verify` run the same check. The pre-commit hook runs `make secrets-staged`
+before `make verify`, so an index-only secret fails before the rest of the gate.
+Scan modes, false-positive and baseline policy, and the finding playbook:
+[`development/secrets.md`](development/secrets.md).
 
 `make format` is the mutating counterpart (`ruff format` + `taplo fmt`). It also
 delegates into the sandbox when invoked from the host.
