@@ -6,8 +6,9 @@ doc_authority: intent
 
 A ticket defines **what to build and how to prove it**. A PR captures **what
 actually changed, the trade-offs made along the way, and proof the verification
-passed**. Never copy the ticket body into the PR — link the ticket and show
-receipts.
+passed**. It leads with a plain-language summary so a reader sees the value
+without opening the ticket or reading the diff. Never copy the ticket body into
+the PR — link the ticket and show receipts.
 
 ## Title
 
@@ -39,8 +40,11 @@ docs(repo): document ticket and PR formats
 <!-- Use `Closes #<num>` on the final PR. If stacking multiple PRs for one ticket, use `Part of #<num>` on earlier PRs and note `Base: #<pr>`. -->
 Closes #
 
+### Why it Matters
+<!-- 3–4 sentences for someone who has not read the ticket: the problem this solves, who benefits, and the business or operational value. Use bullets only when the value has distinct parts. Plain language, not implementation detail. -->
+
 ### What Changed & Why
-<!-- 2–4 bullets covering key changes, architectural trade-offs, or deviations from the ticket. -->
+<!-- 2–4 bullets covering key changes, architectural trade-offs, or deviations from the ticket. Implementation detail belongs here; the value belongs in Why it Matters. -->
 -
 
 ### DataOps & Contract Impact
@@ -73,6 +77,8 @@ Closes #
 - Do not paste large diffs or table/schema comparisons. Once Phase 3 is wired
   up, GitHub Actions posts the SQLMesh dev-vs-prod diff as an automated PR
   comment; the body stays scannable months later.
+- **Why it Matters** is 3–4 sentences of value, not a restatement of the change
+  list. Use bullets only when the value has distinct parts.
 - Deviations from the ticket belong in **What Changed & Why** — call them out
   explicitly rather than silently diverging.
 
@@ -84,6 +90,9 @@ Branch: `feat/4-garage-lakekeeper-backbone`
 
 ````markdown
 Closes #4
+
+### Why it Matters
+The project now has working S3-compatible storage and an Iceberg catalog, so later pipeline work can write and query real tables instead of mocks. Developers can bring the whole stack up locally with one `docker compose up`, removing the shared-cluster bottleneck from early development. Keeping both pieces open-source and S3-compatible means the same code paths survive the move to hosted infrastructure.
 
 ### What Changed & Why
 - Added `docker-compose.yml` services for Garage (`s3.local`), shared Postgres 16 (`catalog_db`, `dagster_db`, `marquez_db`), and Lakekeeper with path-style S3 access enabled.

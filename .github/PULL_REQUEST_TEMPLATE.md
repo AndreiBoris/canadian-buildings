@@ -1,8 +1,11 @@
 <!-- Use `Closes #<num>` on the final PR. If stacking multiple PRs for one ticket, use `Part of #<num>` on earlier PRs and note `Base: #<pr>`. -->
 Closes #
 
+### Why it Matters
+<!-- 3–4 sentences for someone who has not read the ticket: the problem this solves, who benefits, and the business or operational value. Use bullets only when the value has distinct parts. Plain language, not implementation detail. -->
+
 ### What Changed & Why
-<!-- 2–4 bullets covering key changes, architectural trade-offs, or deviations from the ticket. -->
+<!-- 2–4 bullets covering key changes, architectural trade-offs, or deviations from the ticket. Implementation detail belongs here; the value belongs in Why it Matters. -->
 -
 
 ### DataOps & Contract Impact
