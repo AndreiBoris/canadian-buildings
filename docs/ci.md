@@ -182,9 +182,9 @@ pytest versions to the job log for comparison with `make sbx-accept`.
 
 ## Secret scanning scope
 
-`make secrets` runs `betterleaks dir --redact --no-banner .`, which scans the
-working tree of the checked-out commit. It is the local-parity check in
-`quality-gate`.
+`make secrets` runs `betterleaks dir --redact --verbose --no-banner .`, which
+scans the working tree of the checked-out commit. It is the local-parity check
+in `quality-gate`.
 
 The `Secrets` workflow scans commit history: the PR range `base.sha..head.sha`
 and all `main` history with `HEAD`. This catches a secret added and later
@@ -197,7 +197,8 @@ not shown by plain `git log -p`; the tree scan covers it while it remains, and
 this merge-conflict gap is a known limitation.
 
 Config, allowlists, baselines, and inline allow-comment policy belong to #3. The
-local pre-commit staged scan belongs to #21.
+local pre-commit hook also runs `make secrets-staged` against the index; it is
+not part of `make verify` or CI.
 
 ## Required check
 
@@ -217,5 +218,5 @@ an ephemeral runner with no secrets and a read-only token.
 - The sandbox runtime's negative network checks; those belong to the sandbox
   acceptance path, not CI.
 - A betterleaks config, allowlist, baseline, or inline allow-comment policy (#3).
-- The local pre-commit staged scan (#21).
+- Running the local pre-commit staged scan in CI; it is a hook-only check.
 - Upgrading betterleaks to v1.10+/v2; the scan and reporting contract changes.
