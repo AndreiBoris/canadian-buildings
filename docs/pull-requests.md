@@ -57,7 +57,7 @@ Closes #
 <!-- Exact commands run and the actual observed results matching the ticket's "Done When". -->
 - [ ] `<command>` — `<result>`
 - [ ] Offline fixture run (`USE_FIXTURES=true`) passes
-- [ ] Secret scan clean
+- [ ] `make secrets` and the CI `secrets` check are green
 
 ### Pre-Merge Check
 - [ ] Updated `.env.example`, contracts, or `docs/architecture.md` if boundaries changed
@@ -110,7 +110,7 @@ The project now has working S3-compatible storage and an Iceberg catalog, so lat
 - [x] `pytest tests/infra/test_lakekeeper_smoke.py` — 1 passed (committed 10 rows to `warehouse`, verified snapshot ID via Lakekeeper REST API)
 - [x] `aws --endpoint-url http://s3.local:3900 s3api get-bucket-lifecycle-configuration --bucket landing` — confirmed 30-day expiration; `warehouse` and `serving` return `NoSuchLifecycleConfiguration`
 - [x] Offline fixture run (`USE_FIXTURES=true`) passes
-- [x] Secret scan clean
+- [x] `make secrets` and the CI `secrets` check are green
 
 ### Pre-Merge Check
 - [x] Updated `.env.example` and `infra/README.md`

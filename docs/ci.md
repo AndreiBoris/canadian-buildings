@@ -47,29 +47,54 @@ bypass the local hook. It runs on every pull request and every push to `main`.
 | `push` to `main` | `HEAD` | Scans all history reachable from the pushed commit. |
 
 The checkout uses `fetch-depth: 0` so both base and head remain available. The
-workflow verifies both SHAs with `git cat-file` and fails when the selected
-range is empty. Do not use `--log-opts="..HEAD"`: `..HEAD` means `HEAD..HEAD`
+workflow verifies the selected SHAs with `git cat-file` and fails when the
+selected range is empty. Do not use `--log-opts="..HEAD"`: `..HEAD` means `HEAD..HEAD`
 and scans zero commits.
 
 The scan runs the pinned `ghcr.io/betterleaks/betterleaks:v1.9.0` image by
-digest as the runner UID/GID, with `--network none`, `--redact --verbose`,
-`--report-format sarif`, and `--report-path /out/betterleaks.sarif`. The
-checkout is mounted read-only; the SARIF and log are written under
-`$RUNNER_TEMP/betterleaks`. The job uses `actions: read`, `contents: read`, and
-`security-events: write`.
+digest as the runner UID/GID, with `--network none`, full `--redact` (never a
+percentage), `--verbose`, `--report-format sarif`, and
+`--report-path /out/betterleaks.sarif`. The checkout is mounted read-only; the
+SARIF and log are written under `$RUNNER_TEMP/betterleaks`. The job uses
+`actions: read`, `contents: read`, and `security-events: write`.
 
-### Config guard
+### Config policy and trusted extraction
 
-Betterleaks 1.9.0 auto-discovers a repository `.betterleaks.toml` or
-`.gitleaks.toml` and honors ignore files. Until #3 adds a reviewed config, the
-workflow fails if any of these exist:
+The only allowed scanner config is the reviewed root `.betterleaks.toml`. The
+guard rejects `.gitleaks.toml`, `.betterleaksignore`, `.gitleaksignore`, and a
+symlinked `.betterleaks.toml`. An explicit `--config` does not disable
+ignore-file discovery, so those files must stay blocked.
 
-`.betterleaks.toml`, `.gitleaks.toml`, `.betterleaksignore`, `.gitleaksignore`.
+The history scan never uses a pull request's own config:
 
-The guard also rejects dangling symlinks. When #3 lands, the workflow should
-pass a config extracted from `origin/main` or the PR base SHA, never the
-untrusted PR tree. Inline `# gitleaks:allow` / `# betterleaks:allow` comments
-are also honored by default; #3 owns whether to pass `--ignore-gitleaks-allow`.
+| Event | Config source | Missing config |
+| --- | --- | --- |
+| `pull_request` | `git show <base.sha>:.betterleaks.toml` | Omit `--config` and use betterleaks' embedded defaults (bootstrap only). |
+| `push` to `main` | `git show HEAD:.betterleaks.toml` | Fail the job. |
+
+The extracted config must be mode `100644` or `100755`. The workflow validates
+the workspace config and the extracted trusted config inside the pinned
+betterleaks container with `--network none` and read-only mounts, and fails if
+either resolves to zero rules or drops `[extend] useDefault = true`.
+
+The two checks use different configs by design:
+
+- `quality-gate` runs `make secrets`, which scans the pull request's working
+  tree with the **pull request's** config.
+- `Secrets` scans the commit range with the **base** config.
+
+A single pull request that adds both an allowlist and a fixture can therefore
+pass `quality-gate` and fail `Secrets`. A new path allowlist must merge first;
+add the fixture in a second pull request. A one-off inline
+`# betterleaks:allow` can ship with the fixture because it lives in the file
+content and the history scan honors it.
+
+Inline `# betterleaks:allow` is the preferred one-off suppression. The workflow
+does not pass `--ignore-gitleaks-allow`. Base-SHA extraction is defense in
+depth: a same-repository pull request can edit the workflow itself, so review,
+branch protection, and a recommended `CODEOWNERS` rule for `.betterleaks.toml`
+and `.github/workflows/` remain the enforcement layer. Full policy:
+[`development/secrets.md`](development/secrets.md).
 
 ### SARIF and code scanning
 
@@ -161,11 +186,13 @@ The history scan can be reproduced locally with the same betterleaks flags:
 ```bash
 # PR range
 betterleaks git --log-opts="$(git merge-base origin/main HEAD)..HEAD" \
+  --config .betterleaks.toml \
   --redact --verbose --report-format sarif \
   --report-path /tmp/betterleaks.sarif .
 
 # Main history
 betterleaks git --log-opts=HEAD \
+  --config .betterleaks.toml \
   --redact --verbose --report-format sarif \
   --report-path /tmp/betterleaks.sarif .
 ```
@@ -182,9 +209,10 @@ pytest versions to the job log for comparison with `make sbx-accept`.
 
 ## Secret scanning scope
 
-`make secrets` runs `betterleaks dir --redact --verbose --no-banner .`, which
-scans the working tree of the checked-out commit. It is the local-parity check
-in `quality-gate`.
+`make secrets` runs
+`betterleaks dir --config .betterleaks.toml --redact --verbose --no-banner .`,
+which scans the working tree of the checked-out commit, including untracked and
+gitignored files. It is the local-parity check in `quality-gate`.
 
 The `Secrets` workflow scans commit history: the PR range `base.sha..head.sha`
 and all `main` history with `HEAD`. This catches a secret added and later
@@ -196,17 +224,19 @@ in the final tree. A secret introduced only during a merge-conflict resolution i
 not shown by plain `git log -p`; the tree scan covers it while it remains, and
 this merge-conflict gap is a known limitation.
 
-Config, allowlists, baselines, and inline allow-comment policy belong to #3. The
-local pre-commit hook also runs `make secrets-staged` against the index; it is
-not part of `make verify` or CI.
+Config, allowlists, baselines, and the finding playbook are defined in
+[`development/secrets.md`](development/secrets.md). The local pre-commit hook
+also runs `make secrets-staged` against the index; it is not part of
+`make verify` or CI.
 
 ## Required check
 
 The `quality-gate` and `secrets` checks should both be required on `main`. The
 `secrets` check is the history backstop; `quality-gate` keeps the working-tree
-scan and the rest of the gate. After the first green `secrets` run, a maintainer
-adds it to the repository ruleset and records the exact check name in the PR
-template. The workflow cannot enforce itself until that is set.
+scan and the rest of the gate. The workflow is `Secrets` and the job name is
+`secrets`; the PR template names that check. After the first green `secrets`
+run, a maintainer adds it to the repository ruleset. The workflow cannot
+enforce itself until that is set.
 
 Pull requests from forks run untrusted code (including the Dockerfile build) on
 an ephemeral runner with no secrets and a read-only token.
@@ -217,6 +247,6 @@ an ephemeral runner with no secrets and a read-only token.
 - A multi-version Python matrix; the sandbox has one fixed interpreter.
 - The sandbox runtime's negative network checks; those belong to the sandbox
   acceptance path, not CI.
-- A betterleaks config, allowlist, baseline, or inline allow-comment policy (#3).
+- Disabling default betterleaks rules or adding a repo-wide allowlist.
 - Running the local pre-commit staged scan in CI; it is a hook-only check.
 - Upgrading betterleaks to v1.10+/v2; the scan and reporting contract changes.
