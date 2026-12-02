@@ -1,6 +1,18 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "providers": {
+    "openrouter": {
+      "body": {
+        "provider": {
+          "only": ["cloudflare", "cohere", "deepinfra", "digitalocean"],
+          "sort": "price",
+          "zdr": true,
+          "data_collection": "deny"
+        }
+      }
+    }
+  },
   "websearch": {
     "provider": "exa"
   },
