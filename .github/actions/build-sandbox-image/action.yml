@@ -5,7 +5,8 @@ inputs:
     description: Image tag to load on the runner.
     required: true
   cache-scope:
-    description: GitHub Actions cache scope.
+    description: >-
+      Optional GitHub Actions cache scope. Leave empty to reuse the unscoped cache written by the quality-gate workflow.
     required: false
     default: docs-bot
 runs:
@@ -19,6 +20,21 @@ runs:
 
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+    # An empty scope must omit the `scope=` key entirely: Buildx rejects an
+    # empty value, and `scope=` would not match the quality-gate's unscoped cache.
+    - name: Resolve cache scope
+      id: cache
+      shell: bash
+      env:
+        CACHE_SCOPE: ${{ inputs.cache-scope }}
+      run: |
+        set -euo pipefail
+        if [ -n "$CACHE_SCOPE" ]; then
+          echo "suffix=,scope=$CACHE_SCOPE" >> "$GITHUB_OUTPUT"
+        else
+          echo "suffix=" >> "$GITHUB_OUTPUT"
+        fi
+
     - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: ${{ runner.temp }}/sbx-kit
@@ -26,5 +42,5 @@ runs:
         load: true
         push: false
         tags: ${{ inputs.image }}
-        cache-from: type=gha,scope=${{ inputs.cache-scope }}
-        cache-to: type=gha,mode=min,scope=${{ inputs.cache-scope }},ignore-error=true
+        cache-from: type=gha${{ steps.cache.outputs.suffix }}
+        cache-to: type=gha,mode=min${{ steps.cache.outputs.suffix }},ignore-error=true

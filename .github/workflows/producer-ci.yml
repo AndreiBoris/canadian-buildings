@@ -1,0 +1,87 @@
+name: Producer CI
+
+# Advisory check for the isolated synthetic-data boundary. The required
+# `quality-gate` and `secrets` checks stay the enforcement point; this workflow
+# only runs producer tests when `producer/**` changes.
+on:
+  pull_request:
+    paths:
+      - "producer/**"
+      - ".github/workflows/producer-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "producer/**"
+      - ".github/workflows/producer-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: producer-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PRODUCER_CI_IMAGE: "canadian-buildings-producer-ci:${{ github.sha }}"
+
+jobs:
+  producer-ci:
+    name: producer-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build baked toolchain image
+        id: build
+        uses: ./.github/actions/build-sandbox-image
+        with:
+          image: ${{ env.PRODUCER_CI_IMAGE }}
+          # Empty scope reuses the unscoped cache written by quality-gate.yml.
+          cache-scope: ""
+
+      - name: Producer tests
+        id: test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          QUALITY_GATE_IMAGE: ${{ env.PRODUCER_CI_IMAGE }}
+        run: development/ci/run-gate.sh test-producer
+
+      - name: Upload producer logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: producer-ci-logs
+          path: ${{ runner.temp }}/quality-gate/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Summarize failure
+        if: failure()
+        env:
+          OUTCOME_BUILD: ${{ steps.build.outcome }}
+          OUTCOME_TEST: ${{ steps.test.outcome }}
+        run: |-
+          set -euo pipefail
+          {
+            echo "## Producer CI failed (advisory)"
+            echo
+            echo "| Step | Outcome |"
+            echo "| --- | --- |"
+            echo "| build | ${OUTCOME_BUILD:-skipped} |"
+            echo "| test | ${OUTCOME_TEST:-skipped} |"
+            echo
+            log="$RUNNER_TEMP/quality-gate/test-producer.log"
+            if [[ "${OUTCOME_TEST:-}" == "failure" && -f "$log" ]]; then
+              echo "<details><summary>test-producer.log</summary>"
+              echo
+              echo '~~~~text'
+              tail -n 40 "$log"
+              echo '~~~~'
+              echo
+              echo "</details>"
+            fi
+            echo "Logs: download the \`producer-ci-logs\` artifact."
+          } >> "$GITHUB_STEP_SUMMARY"

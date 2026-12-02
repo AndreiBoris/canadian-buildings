@@ -7,9 +7,9 @@
 # gives every target the same user, cache directories, and log file.
 set -euo pipefail
 
-target="${1:?usage: run-gate.sh <secrets|lint|typecheck|test|verify>}"
+target="${1:?usage: run-gate.sh <secrets|lint|typecheck|test|test-producer|verify>}"
 case "$target" in
-  secrets | lint | typecheck | test | verify) ;;
+  secrets | lint | typecheck | test | test-producer | verify) ;;
   *)
     echo "error: unknown quality-gate target: $target" >&2
     exit 2

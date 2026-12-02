@@ -126,6 +126,23 @@ cannot drift.
   layers. If warm runs are still slow, the follow-up is a slim `toolchain` stage
   in the Dockerfile, not a duplicate install script in CI.
 
+## Producer CI (advisory)
+
+`.github/workflows/producer-ci.yml` runs `make test-producer` only when
+`producer/**` or the workflow itself changes. It is **advisory**: the required
+`quality-gate` and `secrets` checks remain the enforcement point, so unrelated
+PRs never wait on a path-filtered required check.
+
+- The synthetic boundary is enforced on every PR by
+  `tests/repo/test_producer_boundary.py`, which runs inside `quality-gate`
+  through `make test`.
+- Producer CI reuses the baked image via
+  `.github/actions/build-sandbox-image` with an **empty** cache scope, so it
+  shares the unscoped `quality-gate` layer cache instead of maintaining a
+  duplicate cold cache.
+- `test-producer` is deliberately excluded from `make verify` so producer tests
+  stay isolated from the global gate.
+
 ## Offline gate
 
 The gate containers run with `--network none` and `USE_FIXTURES=true`. The gate
