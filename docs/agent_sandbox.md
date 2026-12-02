@@ -279,6 +279,13 @@ delegates into the sandbox when invoked from the host.
 install and its type information are visible. `make test` runs pytest from
 `/opt/venv`.
 
+`make test-producer` runs `pytest producer/tests` through the same sandbox-aware
+wrapper. Producer tests are excluded from `make verify` on purpose: the
+`producer/` package is an isolated synthetic-data boundary
+([`producer/README.md`](../producer/README.md)), and the advisory
+`producer-ci` workflow runs this target on producer changes. The import fence
+itself is enforced on every PR by `tests/repo/test_producer_boundary.py`.
+
 - A **stopped** sandbox is started on demand by `sbx exec`. The commit proceeds
   once the sandbox is up; expect a short boot delay.
 - A sandbox that **does not exist** fails closed. Create it with `make sbx` or

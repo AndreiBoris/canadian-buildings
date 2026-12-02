@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw typecheck test lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw typecheck test test-producer test-producer-raw lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -89,6 +89,7 @@ help:
 	  '  make secrets-staged  Scan staged changes for secrets (betterleaks)' \
 	  '  make typecheck    Run pyrefly' \
 	  '  make test         Run pytest from /opt/venv' \
+	  '  make test-producer  Run producer tests only (isolated synthetic boundary)' \
 	  '  make sbx-accept   Run the baked-toolchain acceptance checks' \
 	  '' \
 	  'Dependency lock:' \
@@ -277,6 +278,19 @@ typecheck:
 test:
 	@if [ -x "$(VENV_PYTHON)" ]; then \
 	  "$(VENV_PYTHON)" -m pytest; \
+	else \
+	  echo "error: $(VENV_PYTHON) is missing; run 'make sbx-new' to build the locked environment" >&2; \
+	  exit 1; \
+	fi
+
+# Producer tests are intentionally outside `make verify` so the synthetic
+# boundary stays isolated; `producer-ci` runs this target on producer changes.
+test-producer:
+	$(call run_in_sandbox,test-producer-raw)
+
+test-producer-raw: stale-guard
+	@if [ -x "$(VENV_PYTHON)" ]; then \
+	  "$(VENV_PYTHON)" -m pytest producer/tests; \
 	else \
 	  echo "error: $(VENV_PYTHON) is missing; run 'make sbx-new' to build the locked environment" >&2; \
 	  exit 1; \

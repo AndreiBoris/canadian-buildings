@@ -24,15 +24,16 @@ target-version = "py314"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["B", "E", "F", "I", "RUF", "SIM", "UP"]
+select = ["B", "E", "F", "I", "RUF", "SIM", "TID", "UP"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["canadian_buildings"]
+known-first-party = ["canadian_buildings", "producer"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"producer".msg = "producer is an isolated synthetic-data boundary; production code must not import it (see producer/README.md)."
+
+[tool.ruff.lint.per-file-ignores]
+"producer/**" = ["TID251"]
 
 [tool.ruff.format]
 quote-style = "double"
-
-[tool.pyrefly]
-project-includes = ["src", "tests"]
-search-path = ["src"]
-python-version = "3.14"
