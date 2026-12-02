@@ -149,10 +149,10 @@ the bot PR. `GITHUB_TOKEN` is not used for publishing.
 | --- | --- | --- | --- |
 | `DOCS_BOT_ENABLED` | variable | unset = off | Soft switch for scheduled runs. Manual dispatch still works. |
 | `DOCS_BOT_MODE` | variable | `pr` | `pr` or `dry-run`. |
-| `DOCS_BOT_MODEL` | variable | repo model | Must be `openrouter/...`; `#variant` is allowed. |
+| `DOCS_BOT_MODEL` | variable | repo model | Must be `openrouter/...` and match the OpenRouter Guardrail model; changing it requires updating the guardrail. |
 | `DOCS_BOT_LOOKBACK` | variable | `36 hours` | Non-doc commit window. |
 | `DOCS_BOT_BRANCH` | variable | `ai/docs-sync` | Rolling bot branch; validated against `branch-name.sh`. |
-| `OPENROUTER_DOCS_BOT_KEY` | secret | required | Dedicated, spend-capped OpenRouter key. Only the agent job sees it. |
+| `OPENROUTER_DOCS_BOT_KEY` | secret | required | Dedicated, spend-capped OpenRouter key with the ZDR guardrail attached. Only the agent job sees it. |
 | `DOCS_BOT_CLIENT_ID` | secret | required | GitHub App Client ID (not the App ID). |
 | `DOCS_BOT_APP_PRIVATE_KEY` | secret | required | GitHub App private key. Only the publish job sees it. |
 
@@ -165,7 +165,8 @@ dispatch with `dry_run=true`.
 - GitHub Actions: public repo free; private repo about 5 minutes/day, within the
   free tier.
 - OpenRouter: pennies per run with the default cheap model. Set a monthly spend
-  cap on the dedicated key. A stronger model is a variable change.
+  cap on the dedicated key. A stronger model requires updating the OpenRouter
+  Guardrail as well as the variable.
 - Image build: cached with the GitHub Actions Docker cache.
 
 ## Out of scope
