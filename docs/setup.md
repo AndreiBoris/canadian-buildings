@@ -21,8 +21,8 @@ sandbox key or a personal key.
 2. Attach the OpenRouter Guardrail described in
    [`development/openrouter.md`](development/openrouter.md). The key is
    restricted to the pinned model and the four vetted ZDR providers.
-3. Set a monthly spend cap. Start at **$5/month**; raise it only after reviewing
-   usage.
+3. Set a low monthly spend cap appropriate to the bot's usage; raise it only
+   after reviewing usage.
 4. GitHub → Settings → Secrets and variables → Actions → New repository secret:
    - Name: `OPENROUTER_DOCS_BOT_KEY`
    - Value: the new key

@@ -15,7 +15,7 @@ prompt logging, and spend-capped key isolation.
   flags).
 - **Server-Side Guardrails:** OpenRouter Guardrails attached to all keys enforce
   the single pinned model (`deepseek/deepseek-v4.1-flash-1017`) and the four
-  vetted ZDR providers (`cloudflare`, `cohere`, `deepinfra`, `digitalocean`)
+  more trustworthy ZDR providers (`cloudflare`, `cohere`, `deepinfra`, `digitalocean`)
   server-side. This is the primary model/provider boundary; `opencode.json`
   request settings are defense in depth.
 - **Safety Retention Handling:** **ZDR only** — no Safety Retention exceptions
@@ -107,7 +107,7 @@ Last verified: **2026-12-02** by **Andrei Borissenko**
 - [x] `Settings > Observability`: Input & Output Logging OFF; Broadcast OFF
 - [x] `Settings > Keys`: Separate spend-capped keys confirmed for Sandbox Agent
       and Docs Bot (higher sandbox cap; very low docs-bot cap)
-- [x] `Settings > Guardrails`: Guardrails attached to all keys, restricting the
+- [x] OpenRouter Guardrails: Guardrails attached to all keys, restricting the
       pinned model and the four vetted ZDR providers; negative request confirmed
       enforcement
 - [x] OpenCode request-level ZDR behavior checked and recorded above
