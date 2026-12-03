@@ -249,10 +249,11 @@ betterleaks version && yq --version
 test ! -w /opt/venv && echo "/opt/venv is read-only"
 ```
 
-The image's build-time smoke test already runs every one of these as `agent`, so
-a PATH, permission, or architecture regression fails the build instead of first
-use. The same checks are available as `make sbx-accept`; it runs inside the
-sandbox and delegates automatically when invoked from the host.
+The image's build-time smoke test runs the toolchain checks and the read-only
+`/opt/venv` assertion as `agent`, so a PATH, permission, or architecture
+regression fails the build instead of first use. `make sbx-accept` runs the
+version and locked-environment checks inside the sandbox and delegates
+automatically when invoked from the host.
 
 ### Quality gate
 
