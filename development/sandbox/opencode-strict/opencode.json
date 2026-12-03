@@ -5,7 +5,7 @@
     "openrouter": {
       "body": {
         "provider": {
-          "only": ["cloudflare", "cohere", "deepinfra", "digitalocean"],
+          "only": ["cloudflare", "cohere", "digitalocean"],
           "sort": "price",
           "zdr": true,
           "data_collection": "deny"

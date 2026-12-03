@@ -20,7 +20,7 @@ sandbox key or a personal key.
 1. OpenRouter → Keys → Create key, for example `canadian-buildings-docs-bot`.
 2. Attach the OpenRouter Guardrail described in
    [`development/openrouter.md`](development/openrouter.md). The key is
-   restricted to the pinned model and the four vetted ZDR providers.
+   restricted to the pinned model and the vetted ZDR providers.
 3. Set a low monthly spend cap appropriate to the bot's usage; raise it only
    after reviewing usage.
 4. GitHub → Settings → Secrets and variables → Actions → New repository secret:

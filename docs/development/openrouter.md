@@ -14,8 +14,8 @@ prompt logging, and spend-capped key isolation.
   `Settings > Privacy` (primary ZDR boundary; cannot be weakened by per-request
   flags).
 - **Server-Side Guardrails:** OpenRouter Guardrails attached to all keys enforce
-  the single pinned model (`deepseek/deepseek-v4.1-flash-1017`) and the four
-  more trustworthy ZDR providers (`cloudflare`, `cohere`, `deepinfra`, `digitalocean`)
+  the single pinned model (`deepseek/deepseek-v4.1-flash-1017`) and the more
+  trustworthy ZDR providers (`cloudflare`, `cohere`, `digitalocean`)
   server-side. This is the primary model/provider boundary; `opencode.json`
   request settings are defense in depth.
 - **Safety Retention Handling:** **ZDR only** — no Safety Retention exceptions
@@ -37,8 +37,8 @@ prompt logging, and spend-capped key isolation.
 
 | Key Purpose | Storage / Injection | Spend Cap | Guardrail / Scope |
 | --- | --- | --- | --- |
-| Sandbox Agent (OpenCode) | Host-side `sbx` proxy env (never in `.env` or Git) | Higher cap for interactive development | Account ZDR + OpenRouter Guardrail (single model + 4 vetted ZDR providers) |
-| Docs Bot (GitHub Actions) | GitHub Actions repository secret | Very low cap for automated CI | Account ZDR + OpenRouter Guardrail (single model + 4 vetted ZDR providers) |
+| Sandbox Agent (OpenCode) | Host-side `sbx` proxy env (never in `.env` or Git) | Higher cap for interactive development | Account ZDR + OpenRouter Guardrail (single model + vetted ZDR providers) |
+| Docs Bot (GitHub Actions) | GitHub Actions repository secret | Very low cap for automated CI | Account ZDR + OpenRouter Guardrail (single model + vetted ZDR providers) |
 
 - Exact cap amounts are set in OpenRouter and intentionally not recorded in Git.
 - Keys are never shared across interactive coding and automated CI workflows.
@@ -63,7 +63,7 @@ prompt logging, and spend-capped key isolation.
   "openrouter": {
     "body": {
       "provider": {
-        "only": ["cloudflare", "cohere", "deepinfra", "digitalocean"],
+        "only": ["cloudflare", "cohere", "digitalocean"],
         "sort": "price",
         "zdr": true,
         "data_collection": "deny"
@@ -75,7 +75,7 @@ prompt logging, and spend-capped key isolation.
 
 - **Fallback behavior:** `allow_fallbacks` is left at its default (`true`).
   `only` is a hard provider/endpoint allowlist; `allow_fallbacks: true` cannot
-  route outside it. With `sort: "price"`, the four-provider pool is ordered by
+  route outside it. With `sort: "price"`, the provider pool is ordered by
   price and fallback proceeds to the next provider in that order. Setting
   `allow_fallbacks: false` would collapse the pool to the cheapest provider and
   surface a transient 429/5xx instead of trying the next allowed provider. If no
@@ -108,7 +108,7 @@ Last verified: **2026-12-02** by **Andrei Borissenko**
 - [x] `Settings > Keys`: Separate spend-capped keys confirmed for Sandbox Agent
       and Docs Bot (higher sandbox cap; very low docs-bot cap)
 - [x] OpenRouter Guardrails: Guardrails attached to all keys, restricting the
-      pinned model and the four vetted ZDR providers; negative request confirmed
+      pinned model and the vetted ZDR providers; negative request confirmed
       enforcement
 - [x] OpenCode request-level ZDR behavior checked and recorded above
 - [x] `make verify` passes with zero `betterleaks` findings
