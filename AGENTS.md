@@ -141,3 +141,18 @@ worktree.
 - Max line length
 - Use `| None` over `Optional` (Python 3.10+)
 - Run quality gate before committing
+
+## 12. Testing & Fail-Closed Invariants
+
+- **Hermetic toolchain assumption:** Every tool baked into the sandbox image
+  (`ruff`, `pyrefly`, `yq`, `jq`, `check-jsonschema`, `betterleaks`) is a hard
+  requirement. Never add `pytest.mark.skipif`, `shutil.which` guards, or
+  fallback paths for missing toolchain binaries—a missing tool must fail
+  loudly.
+- **No silent degradation:** Tests and gates must fail closed. Do not skip
+  tests, swallow exceptions, or pass CLI flags (`--select`, `--config`, etc.)
+  that override or mask the repository's real configuration.
+- **Prove the failure mode:** Every regression or guardrail test must test
+  behavior against the real config/code path, not a mocked copy or config
+  parse. Before finishing a guardrail test, verify mentally (or locally) what
+  single-line deletion in the repo would make the test fail.
