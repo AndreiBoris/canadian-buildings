@@ -31,6 +31,9 @@ known-first-party = ["canadian_buildings", "producer"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "producer".msg = "producer is an isolated synthetic-data boundary; production code must not import it (see producer/README.md)."
+"pytest.skip".msg = "Skipping tests is fail-open; fix the test or use pytest.mark.xfail (see AGENTS.md). Intentional skips need a reviewed `# noqa: TID251`."
+"pytest.mark.skip".msg = "Skipping tests is fail-open; fix the test or use pytest.mark.xfail (see AGENTS.md). Intentional skips need a reviewed `# noqa: TID251`."
+"pytest.mark.skipif".msg = "Skipping tests is fail-open; fix the test or use pytest.mark.xfail (see AGENTS.md). Intentional skips need a reviewed `# noqa: TID251`."
 
 [tool.ruff.lint.per-file-ignores]
 "producer/**" = ["TID251"]
