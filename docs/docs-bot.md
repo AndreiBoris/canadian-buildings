@@ -9,7 +9,7 @@ documentation aligned with the repository. It runs OpenCode without any GitHub
 credentials, validates the result with a deterministic gate, and lets a separate
 publisher open a single rolling draft PR.
 
-- Workflow: `.github/workflows/docs-bot.yml`
+- Workflow: `.github/workflows/docs-bot-sync.yml`
 - Agent config: `development/docs_bot/opencode.json`
 - Prompt: `development/docs_bot/prompt.md`
 - Gate: `development/docs_bot/gatekeeper.py`
