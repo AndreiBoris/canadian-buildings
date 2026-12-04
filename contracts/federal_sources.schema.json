@@ -1,0 +1,370 @@
+{
+  "$defs": {
+    "ChangeDetection": {
+      "additionalProperties": false,
+      "properties": {
+        "signals": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Signals",
+          "type": "array"
+        },
+        "use_etag": {
+          "title": "Use Etag",
+          "type": "boolean"
+        },
+        "use_last_modified": {
+          "title": "Use Last Modified",
+          "type": "boolean"
+        },
+        "watermark_fields": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Watermark Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "use_etag",
+        "use_last_modified"
+      ],
+      "title": "ChangeDetection",
+      "type": "object"
+    },
+    "CsvOptions": {
+      "additionalProperties": false,
+      "properties": {
+        "all_varchar": {
+          "title": "All Varchar",
+          "type": "boolean"
+        },
+        "encoding": {
+          "minLength": 1,
+          "title": "Encoding",
+          "type": "string"
+        },
+        "escape": {
+          "minLength": 1,
+          "title": "Escape",
+          "type": "string"
+        },
+        "quote": {
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "encoding",
+        "quote",
+        "escape",
+        "all_varchar"
+      ],
+      "title": "CsvOptions",
+      "type": "object"
+    },
+    "CsvZipFederalSource": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_type": {
+          "const": "statcan_static_archive",
+          "title": "Adapter Type",
+          "type": "string"
+        },
+        "archive_format": {
+          "const": "csv_zip",
+          "title": "Archive Format",
+          "type": "string"
+        },
+        "catalogue_id": {
+          "minLength": 1,
+          "title": "Catalogue Id",
+          "type": "string"
+        },
+        "change_detection": {
+          "$ref": "#/$defs/ChangeDetection"
+        },
+        "crs": {
+          "pattern": "^EPSG:[0-9]{4,6}$",
+          "title": "Crs",
+          "type": "string"
+        },
+        "csduid_vintage": {
+          "minimum": 1,
+          "title": "Csduid Vintage",
+          "type": "integer"
+        },
+        "csv_options": {
+          "$ref": "#/$defs/CsvOptions"
+        },
+        "dataset_name": {
+          "minLength": 1,
+          "title": "Dataset Name",
+          "type": "string"
+        },
+        "download_urls": {
+          "items": {
+            "format": "uri",
+            "pattern": "^https://[^\\s]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Download Urls",
+          "type": "array"
+        },
+        "jurisdiction_name": {
+          "minLength": 1,
+          "title": "Jurisdiction Name",
+          "type": "string"
+        },
+        "landing_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "Landing Url",
+          "type": "string"
+        },
+        "license": {
+          "$ref": "#/$defs/License"
+        },
+        "primary_key": {
+          "minLength": 1,
+          "title": "Primary Key",
+          "type": "string"
+        },
+        "provider_name": {
+          "minLength": 1,
+          "title": "Provider Name",
+          "type": "string"
+        },
+        "release_date": {
+          "format": "date",
+          "title": "Release Date",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "version": {
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "dataset_name",
+        "provider_name",
+        "jurisdiction_name",
+        "catalogue_id",
+        "version",
+        "release_date",
+        "adapter_type",
+        "landing_url",
+        "download_urls",
+        "crs",
+        "primary_key",
+        "csduid_vintage",
+        "change_detection",
+        "license",
+        "archive_format",
+        "csv_options"
+      ],
+      "title": "CsvZipFederalSource",
+      "type": "object"
+    },
+    "GpkgZipFederalSource": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_type": {
+          "const": "statcan_static_archive",
+          "title": "Adapter Type",
+          "type": "string"
+        },
+        "archive_format": {
+          "const": "gpkg_zip",
+          "title": "Archive Format",
+          "type": "string"
+        },
+        "catalogue_id": {
+          "minLength": 1,
+          "title": "Catalogue Id",
+          "type": "string"
+        },
+        "change_detection": {
+          "$ref": "#/$defs/ChangeDetection"
+        },
+        "crs": {
+          "pattern": "^EPSG:[0-9]{4,6}$",
+          "title": "Crs",
+          "type": "string"
+        },
+        "csduid_vintage": {
+          "minimum": 1,
+          "title": "Csduid Vintage",
+          "type": "integer"
+        },
+        "dataset_name": {
+          "minLength": 1,
+          "title": "Dataset Name",
+          "type": "string"
+        },
+        "download_urls": {
+          "items": {
+            "format": "uri",
+            "pattern": "^https://[^\\s]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Download Urls",
+          "type": "array"
+        },
+        "jurisdiction_name": {
+          "minLength": 1,
+          "title": "Jurisdiction Name",
+          "type": "string"
+        },
+        "landing_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "Landing Url",
+          "type": "string"
+        },
+        "license": {
+          "$ref": "#/$defs/License"
+        },
+        "primary_key": {
+          "minLength": 1,
+          "title": "Primary Key",
+          "type": "string"
+        },
+        "provider_name": {
+          "minLength": 1,
+          "title": "Provider Name",
+          "type": "string"
+        },
+        "release_date": {
+          "format": "date",
+          "title": "Release Date",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "version": {
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "dataset_name",
+        "provider_name",
+        "jurisdiction_name",
+        "catalogue_id",
+        "version",
+        "release_date",
+        "adapter_type",
+        "landing_url",
+        "download_urls",
+        "crs",
+        "primary_key",
+        "csduid_vintage",
+        "change_detection",
+        "license",
+        "archive_format"
+      ],
+      "title": "GpkgZipFederalSource",
+      "type": "object"
+    },
+    "License": {
+      "additionalProperties": false,
+      "properties": {
+        "attribution_required": {
+          "title": "Attribution Required",
+          "type": "boolean"
+        },
+        "attribution_text": {
+          "minLength": 1,
+          "title": "Attribution Text",
+          "type": "string"
+        },
+        "indicate_changes_required": {
+          "title": "Indicate Changes Required",
+          "type": "boolean"
+        },
+        "license_id": {
+          "minLength": 1,
+          "title": "License Id",
+          "type": "string"
+        },
+        "license_name": {
+          "minLength": 1,
+          "title": "License Name",
+          "type": "string"
+        },
+        "license_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "License Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "license_id",
+        "license_name",
+        "license_url",
+        "attribution_required",
+        "attribution_text",
+        "indicate_changes_required"
+      ],
+      "title": "License",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "federal_sources": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "csv_zip": "#/$defs/CsvZipFederalSource",
+            "gpkg_zip": "#/$defs/GpkgZipFederalSource"
+          },
+          "propertyName": "archive_format"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/GpkgZipFederalSource"
+          },
+          {
+            "$ref": "#/$defs/CsvZipFederalSource"
+          }
+        ]
+      },
+      "minItems": 1,
+      "title": "Federal Sources",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "federal_sources"
+  ],
+  "title": "federal_sources.yaml",
+  "type": "object"
+}

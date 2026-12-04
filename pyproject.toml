@@ -3,10 +3,10 @@ name = "canadian-buildings"
 version = "0.0.0"
 description = "MLOps Canada construction data platform"
 requires-python = "==3.14.*"
-dependencies = ["duckdb>=1.4.0,<2"]
+dependencies = ["duckdb>=1.4.0,<2", "pydantic>=2,<3", "pyyaml>=6,<7"]
 
 [dependency-groups]
-dev = ["pytest>=8.4.0,<9"]
+dev = ["pytest>=8.4.0,<9", "types-pyyaml>=6,<7"]
 
 [tool.uv]
 package = false
