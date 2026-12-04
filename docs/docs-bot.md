@@ -37,7 +37,7 @@ and mode `0644`.
 
 ## Schedule and skip
 
-The workflow runs daily at `23 13 * * *` UTC (08:23 EST / 09:23 EDT). GitHub
+The workflow runs daily at `23 9 * * *` UTC (04:23 EST / 05:23 EDT). GitHub
 cron can be delayed; the default lookback is **36 hours** so a delayed run does
 not silently miss commits.
 
