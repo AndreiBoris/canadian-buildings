@@ -2,8 +2,7 @@ name: Docs Bot
 
 on:
   schedule:
-    # Temporary: every 2 hours to verify schedule registration; revert to 23 9.
-    - cron: "23 */2 * * *"
+    - cron: "23 9 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
