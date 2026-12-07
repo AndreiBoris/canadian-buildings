@@ -614,7 +614,7 @@ GeoJSON feature; every value is synthetic.
 ## Cross-City Contract Summary
 
 This table maps the verified facts to the `cities.yaml` fields planned for
-Ticket 6. `adapter_type`, `pagination_mode`, `geometry_mode`, and `licence_id`
+Ticket 6. `adapter_type`, `pagination_mode`, `geometry_mode`, and `license_id`
 values are proposed contract identifiers; the platform and licence facts above
 are the source of truth.
 
@@ -630,7 +630,7 @@ are the source of truth.
 | `pii_fields` | `BUILDER_NAME`; address components; `POSTAL`; `DESCRIPTION` | `BUILDER`; `CONTRACTOR`; `ADDRESS`; `SUBDESC` / `WORKDESC` | `ISSUED_BY`; `APPLICANT`; `CONTRACTOR`; `CONTRACTOR_CONTACT`; `OWNERS`; `FOLDERNAME`; `ROLL_NO`; `LEGAL_DESCRIPTION`; `PERMIT_DESCRIPTION`; `SPECIAL_CONDITIONS` |
 | `permit_type_handling` | Classify/exclude trade and sub-permits such as `Plumbing(PS)`. | Classify `SUBDESC` / `WORKDESC`; no exclusions identified in this probe. | Classify/exclude `Permanent Sign Permits`, `Plumbing`, `Garden Centre/Tent`, legacy `zzRepeat Residential Building`, and similar non-structural rows. |
 | `rate_limit_strategy` | No standard rate-limit headers; 0.5 s spacing observed. | No standard rate-limit headers; 0.5 s spacing observed. | Parse `x-esri-org-request-units-per-min` and `x-esri-query-request-units`; pace full pages conservatively. |
-| `licence_id` | `ogl-toronto` | `cc-by-4.0` | `ogl-kitchener-1.0` |
+| `license_id` | `ogl-toronto` | `cc-by-4.0` | `ogl-kitchener-1.0` |
 
 ## Spatial Overlap Pilot — Toronto
 
@@ -823,10 +823,11 @@ All `21` misses were within `500 m` of ODB.
 
 Licence URLs:
 
+- Open Government Licence – Canada: `https://open.canada.ca/en/open-government-licence-canada`
+- Open Government Licence – Toronto: `https://open.toronto.ca/open-data-licence/`
 - CC BY 4.0 deed: `https://creativecommons.org/licenses/by/4.0/`
-- Toronto and Kitchener licence text is available from the CKAN package /
-  ArcGIS item metadata; use the canonical link from the source metadata rather
-  than a hardcoded copy.
+- Open Government Licence – The Corporation of the City of Kitchener v1.0:
+  `https://www.kitchener.ca/council-and-city-administration/data-and-maps/open-data-licence/`
 
 ## Downstream Implications (Tickets 6–8)
 
@@ -834,7 +835,7 @@ Licence URLs:
   [Cross-City Contract Summary](#cross-city-contract-summary) fields:
   `adapter_type`, `csduid`, `geometry_mode`, `pagination_mode`,
   `max_record_count`, `change_detection`, `source_timezone`, `pii_fields`,
-  `permit_type_handling`, `rate_limit_strategy`, and `licence_id`.
+  `permit_type_handling`, `rate_limit_strategy`, and `license_id`.
 - **Ticket 8 (`docs/attribution.md`):** carry the exact attribution strings and
   licence clauses from [Licences & Attribution](#licences--attribution), including
   Brampton's change-indication requirement and Kitchener's optional attribution.

@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw typecheck test test-producer test-producer-raw lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -83,6 +83,7 @@ help:
 	  '  make verify       Run stale check, secrets, lint, typecheck and tests (sandbox-aware)' \
 	  '  make verify-raw   Run the checks without sandbox delegation' \
 	  '  make format       Format Python and TOML (sandbox-aware, mutating)' \
+	  '  make contracts    Regenerate JSON Schemas from Pydantic models' \
 	  '  make lint         Run static checks' \
 	  '  make secrets-config  Validate .betterleaks.toml (betterleaks)' \
 	  '  make secrets      Scan the working tree for secrets (betterleaks)' \
@@ -216,6 +217,15 @@ lint: secrets-config-raw
 	check-jsonschema --builtin-schema custom.github-workflows-require-timeout \
 	  $$(git ls-files -co --exclude-standard -- '.github/workflows/*.yml' '.github/workflows/*.yaml')
 	check-jsonschema --builtin-schema vendor.github-issue-forms .github/ISSUE_TEMPLATE/work-item.yml
+	check-jsonschema --check-metaschema \
+	  contracts/http_defaults.schema.json contracts/federal_sources.schema.json \
+	  contracts/cities.schema.json contracts/dim_data_sources.schema.json
+	check-jsonschema --schemafile contracts/http_defaults.schema.json \
+	  ingestion/config/http_defaults.yaml
+	check-jsonschema --schemafile contracts/federal_sources.schema.json \
+	  ingestion/config/federal_sources.yaml
+	check-jsonschema --schemafile contracts/cities.schema.json \
+	  ingestion/config/cities.yaml
 	taplo fmt --check
 	actionlint
 	hadolint --failure-threshold warning development/sandbox/opencode-strict/opencode.dockerfile
@@ -263,6 +273,14 @@ format:
 format-raw:
 	ruff format .
 	taplo fmt
+
+# Mutating exporter for committed contracts/*.schema.json. The contract tests
+# fail if these generated files drift from the Pydantic models.
+contracts:
+	$(call run_in_sandbox,contracts-raw)
+
+contracts-raw:
+	PYTHONPATH=src "$(VENV_PYTHON)" -m canadian_buildings.config.schema_export
 
 typecheck:
 	@if [ -f pyproject.toml ]; then \

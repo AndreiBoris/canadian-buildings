@@ -1,0 +1,535 @@
+{
+  "$defs": {
+    "ArcgisCity": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_type": {
+          "const": "arcgis_rest_geojson",
+          "title": "Adapter Type",
+          "type": "string"
+        },
+        "change_detection": {
+          "$ref": "#/$defs/CityChangeDetection"
+        },
+        "city_name": {
+          "minLength": 1,
+          "title": "City Name",
+          "type": "string"
+        },
+        "city_slug": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "City Slug",
+          "type": "string"
+        },
+        "csduid": {
+          "pattern": "^[0-9]{7}$",
+          "title": "Csduid",
+          "type": "string"
+        },
+        "dataset_name": {
+          "minLength": 1,
+          "title": "Dataset Name",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Whether the city source is active for ingestion.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "endpoint": {
+          "$ref": "#/$defs/ArcgisEndpoint"
+        },
+        "fault_isolation": {
+          "default": true,
+          "description": "Fail one city without aborting the rest of the ingestion run.",
+          "title": "Fault Isolation",
+          "type": "boolean"
+        },
+        "geometry_mode": {
+          "enum": [
+            "oda_geocode",
+            "native_point"
+          ],
+          "title": "Geometry Mode",
+          "type": "string"
+        },
+        "license": {
+          "$ref": "#/$defs/License"
+        },
+        "pagination": {
+          "$ref": "#/$defs/ArcgisPagination"
+        },
+        "pii_fields": {
+          "$ref": "#/$defs/PiiFields"
+        },
+        "provider_name": {
+          "minLength": 1,
+          "title": "Provider Name",
+          "type": "string"
+        },
+        "province": {
+          "pattern": "^[A-Z]{2}$",
+          "title": "Province",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_timezone": {
+          "format": "zoneinfo",
+          "title": "Source Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "city_slug",
+        "city_name",
+        "province",
+        "csduid",
+        "provider_name",
+        "dataset_name",
+        "geometry_mode",
+        "source_timezone",
+        "change_detection",
+        "pii_fields",
+        "license",
+        "adapter_type",
+        "pagination",
+        "endpoint"
+      ],
+      "title": "ArcgisCity",
+      "type": "object"
+    },
+    "ArcgisEndpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "layer_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "Layer Url",
+          "type": "string"
+        },
+        "out_sr": {
+          "const": 4326,
+          "default": 4326,
+          "title": "Out Sr",
+          "type": "integer"
+        },
+        "response_format": {
+          "const": "geojson",
+          "default": "geojson",
+          "title": "Response Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer_url"
+      ],
+      "title": "ArcgisEndpoint",
+      "type": "object"
+    },
+    "ArcgisPagination": {
+      "additionalProperties": false,
+      "properties": {
+        "interval_ms": {
+          "maximum": 1000,
+          "minimum": 500,
+          "title": "Interval Ms",
+          "type": "integer"
+        },
+        "max_record_count": {
+          "minimum": 1,
+          "title": "Max Record Count",
+          "type": "integer"
+        },
+        "mode": {
+          "const": "oid_keyset_snapshot",
+          "default": "oid_keyset_snapshot",
+          "title": "Mode",
+          "type": "string"
+        },
+        "oid_field": {
+          "minLength": 1,
+          "title": "Oid Field",
+          "type": "string"
+        },
+        "oid_is_monotonic_watermark": {
+          "default": false,
+          "description": "False means OBJECTID is a single-run keyset cursor, not a cross-run incremental watermark.",
+          "title": "Oid Is Monotonic Watermark",
+          "type": "boolean"
+        },
+        "ru_headers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuHeaders"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "interval_ms",
+        "oid_field",
+        "max_record_count"
+      ],
+      "title": "ArcgisPagination",
+      "type": "object"
+    },
+    "CityChangeDetection": {
+      "additionalProperties": false,
+      "properties": {
+        "signals": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Signals",
+          "type": "array"
+        },
+        "use_etag": {
+          "title": "Use Etag",
+          "type": "boolean"
+        },
+        "use_last_modified": {
+          "title": "Use Last Modified",
+          "type": "boolean"
+        },
+        "watermark_fields": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Watermark Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "use_etag",
+        "use_last_modified",
+        "signals"
+      ],
+      "title": "CityChangeDetection",
+      "type": "object"
+    },
+    "CkanCity": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_type": {
+          "const": "ckan_static_csv",
+          "title": "Adapter Type",
+          "type": "string"
+        },
+        "change_detection": {
+          "$ref": "#/$defs/CityChangeDetection"
+        },
+        "city_name": {
+          "minLength": 1,
+          "title": "City Name",
+          "type": "string"
+        },
+        "city_slug": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "City Slug",
+          "type": "string"
+        },
+        "csduid": {
+          "pattern": "^[0-9]{7}$",
+          "title": "Csduid",
+          "type": "string"
+        },
+        "dataset_name": {
+          "minLength": 1,
+          "title": "Dataset Name",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Whether the city source is active for ingestion.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "endpoint": {
+          "$ref": "#/$defs/CkanEndpoint"
+        },
+        "fault_isolation": {
+          "default": true,
+          "description": "Fail one city without aborting the rest of the ingestion run.",
+          "title": "Fault Isolation",
+          "type": "boolean"
+        },
+        "geometry_mode": {
+          "enum": [
+            "oda_geocode",
+            "native_point"
+          ],
+          "title": "Geometry Mode",
+          "type": "string"
+        },
+        "license": {
+          "$ref": "#/$defs/License"
+        },
+        "pagination": {
+          "$ref": "#/$defs/CkanPagination"
+        },
+        "pii_fields": {
+          "$ref": "#/$defs/PiiFields"
+        },
+        "provider_name": {
+          "minLength": 1,
+          "title": "Provider Name",
+          "type": "string"
+        },
+        "province": {
+          "pattern": "^[A-Z]{2}$",
+          "title": "Province",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_timezone": {
+          "format": "zoneinfo",
+          "title": "Source Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "city_slug",
+        "city_name",
+        "province",
+        "csduid",
+        "provider_name",
+        "dataset_name",
+        "geometry_mode",
+        "source_timezone",
+        "change_detection",
+        "pii_fields",
+        "license",
+        "adapter_type",
+        "pagination",
+        "endpoint"
+      ],
+      "title": "CkanCity",
+      "type": "object"
+    },
+    "CkanEndpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "base_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "Base Url",
+          "type": "string"
+        },
+        "packages": {
+          "items": {
+            "$ref": "#/$defs/CkanPackage"
+          },
+          "minItems": 1,
+          "title": "Packages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "base_url",
+        "packages"
+      ],
+      "title": "CkanEndpoint",
+      "type": "object"
+    },
+    "CkanPackage": {
+      "additionalProperties": false,
+      "properties": {
+        "feed_name": {
+          "minLength": 1,
+          "title": "Feed Name",
+          "type": "string"
+        },
+        "format": {
+          "const": "CSV",
+          "default": "CSV",
+          "title": "Format",
+          "type": "string"
+        },
+        "package_id": {
+          "minLength": 1,
+          "title": "Package Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "feed_name",
+        "package_id"
+      ],
+      "title": "CkanPackage",
+      "type": "object"
+    },
+    "CkanPagination": {
+      "additionalProperties": false,
+      "properties": {
+        "interval_ms": {
+          "maximum": 1000,
+          "minimum": 500,
+          "title": "Interval Ms",
+          "type": "integer"
+        },
+        "mode": {
+          "const": "single_file",
+          "default": "single_file",
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "interval_ms"
+      ],
+      "title": "CkanPagination",
+      "type": "object"
+    },
+    "License": {
+      "additionalProperties": false,
+      "properties": {
+        "attribution_required": {
+          "title": "Attribution Required",
+          "type": "boolean"
+        },
+        "attribution_text": {
+          "minLength": 1,
+          "title": "Attribution Text",
+          "type": "string"
+        },
+        "indicate_changes_required": {
+          "title": "Indicate Changes Required",
+          "type": "boolean"
+        },
+        "license_id": {
+          "minLength": 1,
+          "title": "License Id",
+          "type": "string"
+        },
+        "license_name": {
+          "minLength": 1,
+          "title": "License Name",
+          "type": "string"
+        },
+        "license_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "License Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "license_id",
+        "license_name",
+        "license_url",
+        "attribution_required",
+        "attribution_text",
+        "indicate_changes_required"
+      ],
+      "title": "License",
+      "type": "object"
+    },
+    "PiiFields": {
+      "additionalProperties": false,
+      "properties": {
+        "direct": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Direct",
+          "type": "array"
+        },
+        "free_text": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Free Text",
+          "type": "array"
+        },
+        "location": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Location",
+          "type": "array"
+        }
+      },
+      "title": "PiiFields",
+      "type": "object"
+    },
+    "RuHeaders": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_header": {
+          "minLength": 1,
+          "title": "Cost Header",
+          "type": "string"
+        },
+        "usage_header": {
+          "minLength": 1,
+          "title": "Usage Header",
+          "type": "string"
+        }
+      },
+      "required": [
+        "usage_header",
+        "cost_header"
+      ],
+      "title": "RuHeaders",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cities": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "arcgis_rest_geojson": "#/$defs/ArcgisCity",
+            "ckan_static_csv": "#/$defs/CkanCity"
+          },
+          "propertyName": "adapter_type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/CkanCity"
+          },
+          {
+            "$ref": "#/$defs/ArcgisCity"
+          }
+        ]
+      },
+      "minItems": 1,
+      "title": "Cities",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "cities"
+  ],
+  "title": "cities.yaml",
+  "type": "object"
+}

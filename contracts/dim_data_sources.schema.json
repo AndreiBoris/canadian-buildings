@@ -1,0 +1,224 @@
+{
+  "$defs": {
+    "FederalDimDataSource": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_type": {
+          "enum": [
+            "statcan_static_archive",
+            "ckan_static_csv",
+            "arcgis_rest_geojson"
+          ],
+          "title": "Adapter Type",
+          "type": "string"
+        },
+        "attribution_required": {
+          "title": "Attribution Required",
+          "type": "boolean"
+        },
+        "attribution_text": {
+          "minLength": 1,
+          "title": "Attribution Text",
+          "type": "string"
+        },
+        "csduid": {
+          "default": null,
+          "title": "Csduid",
+          "type": "null"
+        },
+        "dataset_name": {
+          "minLength": 1,
+          "title": "Dataset Name",
+          "type": "string"
+        },
+        "indicate_changes_required": {
+          "title": "Indicate Changes Required",
+          "type": "boolean"
+        },
+        "is_active": {
+          "title": "Is Active",
+          "type": "boolean"
+        },
+        "jurisdiction_level": {
+          "const": "federal",
+          "title": "Jurisdiction Level",
+          "type": "string"
+        },
+        "jurisdiction_name": {
+          "minLength": 1,
+          "title": "Jurisdiction Name",
+          "type": "string"
+        },
+        "license_id": {
+          "minLength": 1,
+          "title": "License Id",
+          "type": "string"
+        },
+        "license_name": {
+          "minLength": 1,
+          "title": "License Name",
+          "type": "string"
+        },
+        "license_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "License Url",
+          "type": "string"
+        },
+        "provider_name": {
+          "minLength": 1,
+          "title": "Provider Name",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "Source Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "jurisdiction_name",
+        "provider_name",
+        "dataset_name",
+        "adapter_type",
+        "source_url",
+        "license_id",
+        "license_name",
+        "license_url",
+        "attribution_required",
+        "attribution_text",
+        "indicate_changes_required",
+        "is_active",
+        "jurisdiction_level"
+      ],
+      "title": "FederalDimDataSource",
+      "type": "object"
+    },
+    "MunicipalDimDataSource": {
+      "additionalProperties": false,
+      "properties": {
+        "adapter_type": {
+          "enum": [
+            "statcan_static_archive",
+            "ckan_static_csv",
+            "arcgis_rest_geojson"
+          ],
+          "title": "Adapter Type",
+          "type": "string"
+        },
+        "attribution_required": {
+          "title": "Attribution Required",
+          "type": "boolean"
+        },
+        "attribution_text": {
+          "minLength": 1,
+          "title": "Attribution Text",
+          "type": "string"
+        },
+        "csduid": {
+          "pattern": "^[0-9]{7}$",
+          "title": "Csduid",
+          "type": "string"
+        },
+        "dataset_name": {
+          "minLength": 1,
+          "title": "Dataset Name",
+          "type": "string"
+        },
+        "indicate_changes_required": {
+          "title": "Indicate Changes Required",
+          "type": "boolean"
+        },
+        "is_active": {
+          "title": "Is Active",
+          "type": "boolean"
+        },
+        "jurisdiction_level": {
+          "const": "municipal",
+          "title": "Jurisdiction Level",
+          "type": "string"
+        },
+        "jurisdiction_name": {
+          "minLength": 1,
+          "title": "Jurisdiction Name",
+          "type": "string"
+        },
+        "license_id": {
+          "minLength": 1,
+          "title": "License Id",
+          "type": "string"
+        },
+        "license_name": {
+          "minLength": 1,
+          "title": "License Name",
+          "type": "string"
+        },
+        "license_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "License Url",
+          "type": "string"
+        },
+        "provider_name": {
+          "minLength": 1,
+          "title": "Provider Name",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_url": {
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "title": "Source Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "jurisdiction_name",
+        "provider_name",
+        "dataset_name",
+        "adapter_type",
+        "source_url",
+        "license_id",
+        "license_name",
+        "license_url",
+        "attribution_required",
+        "attribution_text",
+        "indicate_changes_required",
+        "is_active",
+        "jurisdiction_level",
+        "csduid"
+      ],
+      "title": "MunicipalDimDataSource",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "discriminator": {
+    "mapping": {
+      "federal": "#/$defs/FederalDimDataSource",
+      "municipal": "#/$defs/MunicipalDimDataSource"
+    },
+    "propertyName": "jurisdiction_level"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/FederalDimDataSource"
+    },
+    {
+      "$ref": "#/$defs/MunicipalDimDataSource"
+    }
+  ],
+  "title": "dim_data_sources row"
+}

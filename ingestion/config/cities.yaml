@@ -1,0 +1,107 @@
+schema_version: 1
+cities:
+  - source_id: toronto_building_permits
+    city_slug: toronto
+    city_name: Toronto
+    province: "ON"
+    csduid: "3520005"
+    provider_name: City of Toronto
+    dataset_name: Building Permits (Active and Cleared)
+    adapter_type: ckan_static_csv
+    geometry_mode: oda_geocode
+    source_timezone: America/Toronto
+    pagination:
+      interval_ms: 500
+    change_detection:
+      use_etag: true
+      use_last_modified: true
+      signals: [ckan_package_last_modified, http_etag, http_last_modified]
+    endpoint:
+      base_url: https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action
+      packages:
+        - feed_name: active
+          package_id: building-permits-active-permits
+        - feed_name: cleared
+          package_id: building-permits-cleared-permits
+    pii_fields:
+      direct: [BUILDER_NAME]
+      location: [STREET_NUM, STREET_NAME, STREET_TYPE, STREET_DIRECTION, POSTAL]
+      free_text: [DESCRIPTION]
+    license:
+      license_id: ogl-toronto
+      license_name: Open Government Licence – Toronto
+      license_url: https://open.toronto.ca/open-data-licence/
+      attribution_required: true
+      attribution_text: Contains information licensed under the Open Government Licence – Toronto.
+      indicate_changes_required: false
+
+  - source_id: brampton_building_permits
+    city_slug: brampton
+    city_name: Brampton
+    province: "ON"
+    csduid: "3521010"
+    provider_name: City of Brampton
+    dataset_name: Building Permits
+    adapter_type: arcgis_rest_geojson
+    geometry_mode: native_point
+    source_timezone: America/New_York
+    pagination:
+      oid_field: OBJECTID
+      max_record_count: 1000
+      interval_ms: 500
+    change_detection:
+      use_etag: true
+      use_last_modified: false
+      signals: [http_etag, max_date_query, return_count_only]
+      watermark_fields: [PROCESSDATE, INDATE]
+    endpoint:
+      layer_url: https://maps1.brampton.ca/arcgis/rest/services/BuildingPermit/Building_Permits/MapServer/0
+    pii_fields:
+      direct: [BUILDER, CONTRACTOR]
+      location: [ADDRESS]
+      free_text: [SUBDESC, WORKDESC]
+    license:
+      license_id: cc-by-4.0
+      license_name: Creative Commons Attribution 4.0 International (CC BY 4.0)
+      license_url: https://creativecommons.org/licenses/by/4.0/
+      attribution_required: true
+      attribution_text: >-
+        Contains information provided by the City of Brampton under CC BY 4.0
+        (modified/normalized from original source).
+      indicate_changes_required: true
+
+  - source_id: kitchener_building_permits
+    city_slug: kitchener
+    city_name: Kitchener
+    province: "ON"
+    csduid: "3530013"
+    provider_name: The Corporation of the City of Kitchener
+    dataset_name: Building Permits
+    adapter_type: arcgis_rest_geojson
+    geometry_mode: native_point
+    source_timezone: Etc/UTC
+    pagination:
+      oid_field: OBJECTID
+      max_record_count: 2000
+      interval_ms: 1000
+      ru_headers:
+        usage_header: x-esri-org-request-units-per-min
+        cost_header: x-esri-query-request-units
+    change_detection:
+      use_etag: true
+      use_last_modified: true
+      signals: [editing_info_data_last_edit_date, http_etag, http_last_modified]
+    endpoint:
+      layer_url: https://services1.arcgis.com/qAo1OsXi67t7XgmS/arcgis/rest/services/Building_Permits/FeatureServer/0
+    pii_fields:
+      direct: [ISSUED_BY, APPLICANT, CONTRACTOR, CONTRACTOR_CONTACT, OWNERS]
+      location: [FOLDERNAME, ROLL_NO, LEGAL_DESCRIPTION]
+      free_text: [PERMIT_DESCRIPTION, SPECIAL_CONDITIONS]
+    license:
+      license_id: ogl-kitchener-1.0
+      license_name: Open Government Licence – The Corporation of the City of Kitchener v1.0
+      license_url: https://www.kitchener.ca/council-and-city-administration/data-and-maps/open-data-licence/
+      attribution_required: false
+      attribution_text: >-
+        Contains information licensed under the Open Government Licence - The Corporation of the City of Kitchener.
+      indicate_changes_required: false

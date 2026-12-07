@@ -1,0 +1,11 @@
+schema_version: 1
+http_defaults:
+  user_agent_env: APP_USER_AGENT
+  pagination_interval_ms: 750
+  timeout_seconds: 30
+  retry:
+    max_attempts: 4
+    base_delay_ms: 1000
+    backoff_multiplier: 2.0
+    max_delay_ms: 30000
+    retry_status_codes: [429, 500, 502, 503, 504]

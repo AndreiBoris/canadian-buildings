@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "HttpDefaults": {
+      "additionalProperties": false,
+      "properties": {
+        "pagination_interval_ms": {
+          "default": 750,
+          "maximum": 1000,
+          "minimum": 500,
+          "title": "Pagination Interval Ms",
+          "type": "integer"
+        },
+        "retry": {
+          "$ref": "#/$defs/RetryPolicy"
+        },
+        "timeout_seconds": {
+          "default": 30,
+          "minimum": 1,
+          "title": "Timeout Seconds",
+          "type": "integer"
+        },
+        "user_agent_env": {
+          "default": "APP_USER_AGENT",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "title": "User Agent Env",
+          "type": "string"
+        }
+      },
+      "required": [
+        "retry"
+      ],
+      "title": "HttpDefaults",
+      "type": "object"
+    },
+    "RetryPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "backoff_multiplier": {
+          "minimum": 1,
+          "title": "Backoff Multiplier",
+          "type": "number"
+        },
+        "base_delay_ms": {
+          "minimum": 1,
+          "title": "Base Delay Ms",
+          "type": "integer"
+        },
+        "max_attempts": {
+          "minimum": 1,
+          "title": "Max Attempts",
+          "type": "integer"
+        },
+        "max_delay_ms": {
+          "minimum": 1,
+          "title": "Max Delay Ms",
+          "type": "integer"
+        },
+        "retry_status_codes": {
+          "items": {
+            "maximum": 599,
+            "minimum": 100,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Retry Status Codes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "max_attempts",
+        "base_delay_ms",
+        "backoff_multiplier",
+        "max_delay_ms",
+        "retry_status_codes"
+      ],
+      "title": "RetryPolicy",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "http_defaults": {
+      "$ref": "#/$defs/HttpDefaults"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "http_defaults"
+  ],
+  "title": "http_defaults.yaml",
+  "type": "object"
+}

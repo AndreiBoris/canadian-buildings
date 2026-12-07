@@ -1,0 +1,60 @@
+schema_version: 1
+federal_sources:
+  - source_id: statcan_odb_v3_on
+    dataset_name: Open Database of Buildings (ODB v3.0 — Ontario)
+    provider_name: Statistics Canada
+    jurisdiction_name: Canada (Ontario)
+    catalogue_id: "34-26-0001"
+    version: "3.0"
+    release_date: "2025-04-15"
+    adapter_type: statcan_static_archive
+    landing_url: https://www150.statcan.gc.ca/n1/pub/34-26-0001/342600012018001-eng.htm
+    download_urls:
+      - https://www150.statcan.gc.ca/pub/34-26-0001/2018001/zip/ODB_v3_ON_1.zip
+      - https://www150.statcan.gc.ca/pub/34-26-0001/2018001/zip/ODB_v3_ON_2.zip
+      - https://www150.statcan.gc.ca/pub/34-26-0001/2018001/zip/ODB_v3_ON_3.zip
+    archive_format: gpkg_zip
+    crs: EPSG:3347
+    primary_key: id
+    csduid_vintage: 2021
+    change_detection:
+      use_etag: true
+      use_last_modified: true
+    license:
+      license_id: ogl-canada
+      license_name: Open Government Licence – Canada
+      license_url: https://open.canada.ca/en/open-government-licence-canada
+      attribution_required: true
+      attribution_text: Contains information licensed under the Open Government Licence – Canada.
+      indicate_changes_required: false
+
+  - source_id: statcan_oda_v1_on
+    dataset_name: Open Database of Addresses (ODA v1.0 — Ontario)
+    provider_name: Statistics Canada
+    jurisdiction_name: Canada (Ontario)
+    catalogue_id: "46-26-0001"
+    version: "1.0"
+    release_date: "2021-04-29"
+    adapter_type: statcan_static_archive
+    landing_url: https://www.statcan.gc.ca/en/lode/databases/oda
+    download_urls:
+      - https://www150.statcan.gc.ca/n1/en/pub/46-26-0001/2021001/ODA_ON_v1.zip
+    archive_format: csv_zip
+    crs: EPSG:4326
+    primary_key: id
+    csduid_vintage: 2016
+    csv_options:
+      encoding: utf-8
+      quote: '"'
+      escape: '"'
+      all_varchar: true
+    change_detection:
+      use_etag: true
+      use_last_modified: true
+    license:
+      license_id: ogl-canada
+      license_name: Open Government Licence – Canada
+      license_url: https://open.canada.ca/en/open-government-licence-canada
+      attribution_required: true
+      attribution_text: Contains information licensed under the Open Government Licence – Canada.
+      indicate_changes_required: false
