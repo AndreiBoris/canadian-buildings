@@ -82,6 +82,7 @@ make sbx-new SBX_RM_FLAGS=--force
 | `make lock` | `uv lock --no-build --no-python-downloads` in a throwaway digest-pinned Python-enabled `uv` container (host only) |
 | `make uv-digest` | prints the build-stage `ghcr.io/astral-sh/uv` index digest for review |
 | `make uv-lock-digest` | prints the lock-stage Python-enabled `uv` index digest for review |
+| `make contracts` | regenerates the committed `contracts/*.schema.json` files from the Pydantic config models (sandbox-aware) |
 | `make sbx` | re-attaches when the hash stamp and sandbox match; otherwise runs `sbx-new` |
 | `make sbx-new` | `sbx-settings` → `sbx-rm` (WAL flush) → stamp → `SBX_KIT_BUILDER=sandbox sbx run --name opencode-worktrees opencode .` |
 | `make sbx-shell` | ensure the sandbox, then `sbx exec -i [-t] -u agent -w <worktrees root> <sandbox> -- bash -l` |

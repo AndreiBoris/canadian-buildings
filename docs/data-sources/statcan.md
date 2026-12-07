@@ -34,6 +34,10 @@ integration in a National Address Register.” NAR is the cleaner source if
 Phase 3 later needs fresher addresses or postal codes; it is out of scope for
 Phase 0, and ODA v1.0 remains the fixture and geocoding anchor for this ticket.
 
+The versions, download URLs, CRS, and licence metadata above are codified in
+`ingestion/config/federal_sources.yaml` and validated against
+`contracts/federal_sources.schema.json`.
+
 ### Verified Download URLs (Ontario)
 
 - **ODB v3 landing page:** `https://www150.statcan.gc.ca/n1/pub/34-26-0001/342600012018001-eng.htm`
