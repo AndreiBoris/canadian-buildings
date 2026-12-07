@@ -25,15 +25,16 @@ Python import from the pipeline.
 ## What is here today (Phase 0)
 
 - `generator.py` — stdlib-only, deterministic synthetic `property_transactions`
-  records. Provisional shape: blueprint lifecycle `state`, nested
+  records. Core v1 shape: `transaction_id`, lifecycle `status`, nested
   `grantors`/`grantees`, `_data_origin: "synthetic_stream"`. The lifecycle and
   party relationship is provisional: the real Phase 2 state machine will emit
   `grantees: []` for `LISTED` records.
 - `chaos.py` — offline transforms `duplicate`, `late-arriving`, `bad-schema`.
   Injected records are tagged `_data_origin: "chaos_injected"` plus
-  `_chaos_mode`. `duplicate` keeps the original `tx_id` so dedup and idempotent
-  `MERGE` logic is actually exercised; `bad-schema` replaces a field with a
-  value of the opposite type (`INVALID_TYPE` for numbers, `-999` for strings).
+  `_chaos_mode`. `duplicate` keeps the original `transaction_id` so dedup and
+  idempotent `MERGE` logic is actually exercised; `bad-schema` replaces a field
+  with a value of the opposite type (`INVALID_TYPE` for numbers, `-999` for
+  strings).
 - `tests/` — unit tests for both, run by `make test-producer`.
 
 ## Usage

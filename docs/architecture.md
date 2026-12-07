@@ -132,7 +132,7 @@ flowchart TB
 
         ODB["<b>ingest_municipal.statcan_odb</b><br/>PK: odb_id, csduid<br/>geom POLYGON (EPSG:3347)<br/>(Empty '..' metadata cols ignored)"]:::raw
 
-        TX_RAW["<b>ingest_transactions.property_transactions</b><br/>PK: tx_id | FK: odb_id<br/>state (LISTED->CONDITIONAL->CLOSED->REGISTERED)<br/>sale_price_cad, event_ts<br/>grantors[], grantees[] [PII], encumbrances[]<br/>deed_covenants_or_notes, _data_origin"]:::raw
+        TX_RAW["<b>ingest_transactions.property_transactions</b><br/>PK: transaction_id | FK: odb_id<br/>status (LISTED->CONDITIONAL->CLOSED->REGISTERED)<br/>sale_price_cad, event_ts<br/>grantors[], grantees[] [PII], encumbrances[]<br/>deed_covenants_or_notes, _data_origin, _batch_id"]:::raw
     end
 
     subgraph HOPS["2. Spatial Resolution, Reprojection & Scrubbing (SQLMesh + DuckDB)"]

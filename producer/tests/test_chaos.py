@@ -24,10 +24,10 @@ def test_duplicate_appends_tagged_copies() -> None:
     assert all(record["_data_origin"] == CHAOS_ORIGIN for record in result[3:])
     assert all(record["_chaos_mode"] == "duplicate" for record in result[3:])
     # A duplicate must keep the original key so dedup/MERGE logic is exercised.
-    assert [record["tx_id"] for record in result[3:]] == [records[1]["tx_id"]] * 2
+    assert [record["transaction_id"] for record in result[3:]] == [records[1]["transaction_id"]] * 2
 
 
-def test_duplicate_accepts_records_without_tx_id() -> None:
+def test_duplicate_accepts_records_without_transaction_id() -> None:
     result = duplicate([{"a": 1}], copies=1)
     assert result[0] == {"a": 1}
     assert result[1]["a"] == 1
@@ -54,8 +54,8 @@ def test_bad_schema_breaks_field_type() -> None:
 
 def test_bad_schema_flips_string_field_to_number() -> None:
     records = generate(count=1, seed=3)
-    result = bad_schema(records, index=0, field="state")
-    assert result[0]["state"] == -999
+    result = bad_schema(records, index=0, field="status")
+    assert result[0]["status"] == -999
     assert result[0]["_chaos_mode"] == "bad-schema"
 
 

@@ -140,8 +140,10 @@ PRs never wait on a path-filtered required check.
   `.github/actions/build-sandbox-image` with an **empty** cache scope, so it
   shares the unscoped `quality-gate` layer cache instead of maintaining a
   duplicate cold cache.
-- `test-producer` is deliberately excluded from `make verify` so producer tests
-  stay isolated from the global gate.
+- `test-producer` is deliberately excluded from `make verify` so producer unit
+  tests stay isolated from the global gate.
+- `make verify` validates the producer CLI wire output against the committed
+  `contracts/property_transactions.schema.json` as a black-box subprocess check.
 
 ## Offline gate
 

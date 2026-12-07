@@ -32,6 +32,7 @@ from canadian_buildings.config.schema_export import (
     dim_data_sources_schema,
     federal_sources_schema,
     http_defaults_schema,
+    property_transactions_schema,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +44,7 @@ HTTP_DEFAULTS_SCHEMA = REPO_ROOT / "contracts/http_defaults.schema.json"
 FEDERAL_SOURCES_SCHEMA = REPO_ROOT / "contracts/federal_sources.schema.json"
 CITIES_SCHEMA = REPO_ROOT / "contracts/cities.schema.json"
 DIM_SCHEMA = REPO_ROOT / "contracts/dim_data_sources.schema.json"
+PROPERTY_TRANSACTIONS_SCHEMA = REPO_ROOT / "contracts/property_transactions.schema.json"
 
 DIM_ROW_ADAPTER = TypeAdapter(DimDataSource)
 
@@ -90,6 +92,11 @@ SCHEMA_CASES = (
     pytest.param(FEDERAL_SOURCES_SCHEMA, federal_sources_schema, id="federal-sources"),
     pytest.param(CITIES_SCHEMA, cities_schema, id="cities"),
     pytest.param(DIM_SCHEMA, dim_data_sources_schema, id="dim-data-sources"),
+    pytest.param(
+        PROPERTY_TRANSACTIONS_SCHEMA,
+        property_transactions_schema,
+        id="property-transactions",
+    ),
 )
 
 YAML_SCHEMA_CASES = (

@@ -172,12 +172,17 @@ within the same `csduid`.
 
 ## Fixture Implications (Phase 0)
 
-- Copy the column names, observed types, and CRS from the schemas above, but
-  populate every fixture with 100% synthetic values.
+- Copy the column names and observed types from the schemas above, but populate
+  every fixture with 100% synthetic values.
 - Never sample raw ODA address rows or ODB records into fixtures, tests, or
   documentation.
-- Synthetic ODB geometry should be expressed in `EPSG:3347`; synthetic ODA
-  points should use `EPSG:4326` longitude/latitude.
+- The committed Phase 0 fixtures live in
+  `tests/fixtures/statcan/statcan_odb_v3_on.geojson` and
+  `tests/fixtures/statcan/statcan_oda_v1_on.csv`.
+- Synthetic ODA points use `EPSG:4326` longitude/latitude. Real ODB v3 is an
+  `EPSG:3347` `MultiPolygon Z` GeoPackage; the Phase 0 ODB fixture is a 2D
+  WGS84 GeoJSON simplification so it stays plain text and diffable without a
+  GIS tool.
 
 ## Licence & Attribution
 
