@@ -22,7 +22,7 @@ these are the only tools available. Full versions and the add-a-tool procedure:
 
 | Category | Tools |
 | --- | --- |
-| Agent | opencode 2.4.0 on OpenRouter, Exa MCP (researcher subagent) |
+| Agent | opencode on OpenRouter (version pinned in the sandbox Dockerfile), Exa MCP (researcher subagent) |
 | Python | uv / uvx 0.13.10, system interpreter 3.14 (no downloads) |
 | Lint / format | ruff, yamllint, taplo, yamlfmt |
 | Type check | pyrefly |

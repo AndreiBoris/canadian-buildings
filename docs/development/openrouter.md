@@ -90,8 +90,9 @@ prompt logging, and spend-capped key isolation.
   `provider.data_collection = "deny"` are sent on every OpenRouter request.
   Account-level ZDR remains the primary boundary.
 - **Version check:** Both the sandbox and docs-bot workflows use the same baked
-  OpenCode 2.4.0 image (`OPENCODE_VERSION=2.4.0`), so the V2 `providers` block
-  applies to both.
+  OpenCode image (`OPENCODE_VERSION` in
+  `development/sandbox/opencode-strict/opencode.dockerfile`), so the V2
+  `providers` block applies to both.
 - **Migration check:** Neither config currently has a V1 `provider` key, so the
   V2 `providers` block does not mix formats.
 - **Caveat:** Editor schema validation may lag the V2 docs; the runtime check is
