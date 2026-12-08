@@ -613,24 +613,29 @@ GeoJSON feature; every value is synthetic.
 
 ## Cross-City Contract Summary
 
-This table maps the verified facts to the `cities.yaml` fields planned for
-Ticket 6. `adapter_type`, `pagination_mode`, `geometry_mode`, and `license_id`
-values are proposed contract identifiers; the platform and licence facts above
-are the source of truth.
+This table maps the verified facts to the committed `ingestion/config/cities.yaml`
+entries. The contract identifiers (`adapter_type`, `pagination.mode`,
+`geometry_mode`, and `license.license_id`) are validated by
+`contracts/cities.schema.json`; the platform and licence facts above are the
+source of truth.
 
 | Contract field | Toronto | Brampton | Kitchener |
 | --- | --- | --- | --- |
 | `adapter_type` | `ckan_static_csv` | `arcgis_rest_geojson` | `arcgis_rest_geojson` |
 | `csduid` | `3520005` | `3521010` | `3530013` |
 | `geometry_mode` | `oda_geocode` | `native_point` | `native_point` |
-| `pagination_mode` | `single_file` | `oid_keyset_snapshot` | `oid_keyset_snapshot` |
-| `max_record_count` | n/a (single static file) | `1000` | `2000` |
-| `change_detection` | `package_show` `last_modified` + static CSV `ETag` / `Last-Modified` | `ETag` + `MAX(PROCESSDATE)` / `MAX(INDATE)` or `returnCountOnly=true` | `editingInfo.dataLastEditDate` + `ETag` / `Last-Modified` |
+| `pagination.mode` | `single_file` | `oid_keyset_snapshot` | `oid_keyset_snapshot` |
+| `pagination.max_record_count` | n/a (single static file) | `1000` | `2000` |
+| `change_detection.signals` | `package_show` `last_modified` + static CSV `ETag` / `Last-Modified` | `ETag` + `MAX(PROCESSDATE)` / `MAX(INDATE)` or `returnCountOnly=true` | `editingInfo.dataLastEditDate` + `ETag` / `Last-Modified` |
 | `source_timezone` | `America/Toronto` (ISO date strings) | `America/New_York` | `Etc/UTC` |
 | `pii_fields` | `BUILDER_NAME`; address components; `POSTAL`; `DESCRIPTION` | `BUILDER`; `CONTRACTOR`; `ADDRESS`; `SUBDESC` / `WORKDESC` | `ISSUED_BY`; `APPLICANT`; `CONTRACTOR`; `CONTRACTOR_CONTACT`; `OWNERS`; `FOLDERNAME`; `ROLL_NO`; `LEGAL_DESCRIPTION`; `PERMIT_DESCRIPTION`; `SPECIAL_CONDITIONS` |
 | `permit_type_handling` | Classify/exclude trade and sub-permits such as `Plumbing(PS)`. | Classify `SUBDESC` / `WORKDESC`; no exclusions identified in this probe. | Classify/exclude `Permanent Sign Permits`, `Plumbing`, `Garden Centre/Tent`, legacy `zzRepeat Residential Building`, and similar non-structural rows. |
 | `rate_limit_strategy` | No standard rate-limit headers; 0.5 s spacing observed. | No standard rate-limit headers; 0.5 s spacing observed. | Parse `x-esri-org-request-units-per-min` and `x-esri-query-request-units`; pace full pages conservatively. |
-| `license_id` | `ogl-toronto` | `cc-by-4.0` | `ogl-kitchener-1.0` |
+| `license.license_id` | `ogl-toronto` | `cc-by-4.0` | `ogl-kitchener-1.0` |
+
+`permit_type_handling` is Phase 3 behavior rather than a separate `cities.yaml`
+key. Pacing is encoded in `pagination.interval_ms`; Kitchener also declares its
+request-unit headers under `pagination.ru_headers`.
 
 ## Spatial Overlap Pilot — Toronto
 
@@ -834,11 +839,11 @@ Licence URLs:
 
 ## Downstream Implications (Tickets 6–8)
 
-- **Ticket 6 (`cities.yaml`):** use the
-  [Cross-City Contract Summary](#cross-city-contract-summary) fields:
-  `adapter_type`, `csduid`, `geometry_mode`, `pagination_mode`,
-  `max_record_count`, `change_detection`, `source_timezone`, `pii_fields`,
-  `permit_type_handling`, `rate_limit_strategy`, and `license_id`.
+- **`cities.yaml` (Ticket 6):** `ingestion/config/cities.yaml` now encodes the
+  [Cross-City Contract Summary](#cross-city-contract-summary) values:
+  `adapter_type`, `csduid`, `geometry_mode`, `pagination`, `change_detection`,
+  `source_timezone`, `pii_fields`, and `license`. The file is validated against
+  `contracts/cities.schema.json`.
 - **Ticket 8 (`docs/attribution.md`):** carry the exact attribution strings and
   licence clauses from [Licences & Attribution](#licences--attribution), including
   Brampton's change-indication requirement and Kitchener's optional attribution.
@@ -866,5 +871,5 @@ Licence URLs:
 - No live rate-limit saturation or long-run pagination test was run for any
   city.
 - Socrata, Ottawa, and Hamilton were not surveyed.
-- No production HTTP adapters, SQLMesh normalization models, or `cities.yaml`
-  entries were written in this phase.
+- No production HTTP adapters or SQLMesh normalization models were written in
+  this phase. The `cities.yaml` entries were added later and now exist.
