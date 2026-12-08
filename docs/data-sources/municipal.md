@@ -837,16 +837,18 @@ Licence URLs:
 - Open Government Licence – The Corporation of the City of Kitchener v1.0:
   `https://www.kitchener.ca/council-and-city-administration/data-and-maps/open-data-licence/`
 
-## Downstream Implications (Tickets 6–8)
+## Downstream Implications
 
-- **`cities.yaml` (Ticket 6):** `ingestion/config/cities.yaml` now encodes the
+- **`cities.yaml`:** `ingestion/config/cities.yaml` encodes the
   [Cross-City Contract Summary](#cross-city-contract-summary) values:
   `adapter_type`, `csduid`, `geometry_mode`, `pagination`, `change_detection`,
   `source_timezone`, `pii_fields`, and `license`. The file is validated against
   `contracts/cities.schema.json`.
-- **Ticket 8 (`docs/attribution.md`):** carry the exact attribution strings and
-  licence clauses from [Licences & Attribution](#licences--attribution), including
-  Brampton's change-indication requirement and Kitchener's optional attribution.
+- **Attribution (`docs/attribution.md`):** the consolidated, config-synced
+  licence reference now exists. It carries the exact attribution strings and
+  licence clauses from [Licences & Attribution](#licences--attribution),
+  including Brampton's change-indication requirement and Kitchener's optional
+  attribution. See [`docs/attribution.md`](../attribution.md).
 - **Phase 2 adapters:** one CKAN static-CSV adapter for Toronto and one ArcGIS
   REST GeoJSON adapter shared by Brampton and Kitchener. The ArcGIS adapter
   should request `outSR=4326` and leave canonical reprojection to DuckDB Core.
