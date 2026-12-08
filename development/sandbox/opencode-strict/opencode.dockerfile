@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 # -- Pinned versions (single source of truth) ----------------------------------
-ARG OPENCODE_VERSION=2.4.0
+ARG OPENCODE_VERSION=2.4.6
 
 # Config & markup
 ARG JQ_VERSION=1.8.2
@@ -117,7 +117,7 @@ COPY --chmod=644 sandbox.hash /etc/opencode/sandbox.hash
 # 6. Build-time smoke test as the actual runtime user
 USER agent
 RUN set -x \
-    && opencode --version \
+    && test "$(opencode --version)" = "opencode v${OPENCODE_VERSION}" \
     && test "$(command -v jq)" = "/usr/local/bin/jq" \
     && yamllint --version \
     && jq --version \

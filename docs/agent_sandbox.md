@@ -180,7 +180,7 @@ Versions are pinned as `ARG`s at the top of
 
 | Tool | Version | Source | Path |
 | --- | --- | --- | --- |
-| opencode | 2.4.0 | npm `@opencode/cli` | on `PATH` |
+| opencode | 2.4.6 | npm `@opencode/cli` | on `PATH` |
 | uv / uvx | 0.13.10 | `ghcr.io/astral-sh/uv` | `/usr/local/bin/uv`, `/usr/local/bin/uvx` |
 | ruff | 0.17.6 | `uv tool` (PyPI) | `/usr/local/bin/ruff` |
 | pyrefly | 1.5.0 | `uv tool` (PyPI) | `/usr/local/bin/pyrefly` |
