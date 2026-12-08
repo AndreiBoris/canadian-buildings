@@ -1,0 +1,4 @@
+latitude,longitude,source_id,id,group_id,street_no,street,str_name,str_type,str_dir,unit,city,postal_code,full_addr,city_pcs,str_name_pcs,str_type_pcs,str_dir_pcs,csduid,csdname,pruid,provider
+43.50000,-79.20000,fixture-oda-0001,00000000000000000000000000000001,fixture-oda-group-0001,123,FAKE ST,FAKE,ST,,,FAKE CITY,X0X 0X0,123 FAKE ST FAKE CITY ON X0X 0X0,FAKE CITY,FAKE,ST,,3520005,Toronto,35,Fake Provider
+43.50090,-79.20120,fixture-oda-0002,00000000000000000000000000000002,fixture-oda-group-0002,12A,"SAMPLE, AVE",SAMPLE,AVE,,,FAKE CITY,X0X 0X0,"12A SAMPLE, AVE FAKE CITY ON X0X 0X0",FAKE CITY,SAMPLE,AVE,,3521010,Brampton,35,Fake Provider
+43.50300,-79.20500,fixture-oda-0003,00000000000000000000000000000003,fixture-oda-group-0003,789,EXAMPLE RD,EXAMPLE,RD,,,FAKE CITY,X0X 0X0,789 EXAMPLE RD FAKE CITY ON X0X 0X0,FAKE CITY,EXAMPLE,RD,,3530013,Kitchener,35,Fake Provider

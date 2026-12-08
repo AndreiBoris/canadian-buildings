@@ -801,11 +801,14 @@ All `21` misses were within `500 m` of ODB.
 ## Fixture Implications (Phase 0)
 
 - Use the anonymized record shapes above as templates, but populate every
-  fixture with 100% synthetic values aligned with Ticket 7 (`123 FAKE ST`,
-  `A0A`, synthetic permit IDs, Lake Ontario coordinates, synthetic names).
+  fixture with 100% synthetic values (`123 FAKE ST`, `X0X 0X0`, synthetic
+  permit IDs, Lake Ontario coordinates, synthetic names).
 - Never sample raw municipal rows into fixtures, tests, or documentation.
-- Synthetic ODB geometry should be expressed in `EPSG:3347`; synthetic permit
-  and ODA points should use `EPSG:4326`.
+- The committed Phase 0 fixtures live in `tests/fixtures/municipal/`:
+  `toronto_building_permits.csv`, `brampton_building_permits.geojson`, and
+  `kitchener_building_permits.geojson`.
+- Synthetic ODB geometry uses WGS84 GeoJSON in the Phase 0 fixture; synthetic
+  permit and ODA points use `EPSG:4326`.
 - Useful fixture cases: Toronto `EST_CONST_COST` sentinel and thousands
   separators, 3-character `POSTAL`, empty-string vs. `NULL` directions,
   Active/Cleared overlap; Brampton epoch-ms dates and string-typed numeric

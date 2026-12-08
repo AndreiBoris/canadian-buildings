@@ -14,6 +14,7 @@ from .models import (
     FederalSourcesFile,
     HttpDefaultsFile,
 )
+from .transactions import PropertyTransactionV1
 
 SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -35,6 +36,21 @@ def cities_schema() -> dict[str, Any]:
 def dim_data_sources_schema() -> dict[str, Any]:
     schema = TypeAdapter(DimDataSource).json_schema()
     schema["title"] = "dim_data_sources row"
+    return _with_dialect(schema)
+
+
+def property_transactions_schema() -> dict[str, Any]:
+    schema = PropertyTransactionV1.model_json_schema(by_alias=True)
+    schema["title"] = "property_transactions v1 event"
+    schema["if"] = {
+        "required": ["_data_origin"],
+        "properties": {"_data_origin": {"const": "chaos_injected"}},
+    }
+    schema["then"] = {
+        "required": ["_chaos_mode"],
+        "properties": {"_chaos_mode": {"type": "string"}},
+    }
+    schema["else"] = {"properties": {"_chaos_mode": {"type": "null"}}}
     return _with_dialect(schema)
 
 
@@ -60,6 +76,10 @@ def write_schemas(contracts_dir: Path = CONTRACTS_DIR) -> None:
     _write_schema(
         contracts_dir / "dim_data_sources.schema.json",
         dim_data_sources_schema(),
+    )
+    _write_schema(
+        contracts_dir / "property_transactions.schema.json",
+        property_transactions_schema(),
     )
 
 

@@ -1,7 +1,7 @@
 """Deterministic, offline-only synthetic property transactions.
 
 The records are deliberately provisional. They mirror the target
-``ingest_transactions.property_transactions`` shape (lifecycle state, nested
+``ingest_transactions.property_transactions`` shape (lifecycle status, nested
 grantor/grantee lists, provenance tag) but carry no schema awareness. Phase 2
 replaces the internals inside this same boundary.
 
@@ -24,7 +24,7 @@ MAX_COUNT: Final = 1000
 DEFAULT_COUNT: Final = 5
 DEFAULT_SEED: Final = 42
 
-# Blueprint lifecycle, in order. ``state`` advances monotonically per record.
+# Blueprint lifecycle, in order. ``status`` advances monotonically per record.
 STATES: Final[tuple[str, ...]] = ("LISTED", "CONDITIONAL", "CLOSED", "REGISTERED")
 
 # Unmistakably fabricated identities. Never real people or companies.
@@ -68,9 +68,9 @@ def generate(count: int = DEFAULT_COUNT, seed: int = DEFAULT_SEED) -> list[dict[
         event_ts = EPOCH + timedelta(hours=rng.randrange(0, 24 * 90))
         records.append(
             {
-                "tx_id": f"tx-{seed:08x}-{index:04d}",
-                "odb_id": f"odb-{rng.randrange(1, 10_000):08d}",
-                "state": STATES[index % len(STATES)],
+                "transaction_id": f"tx-{seed:08x}-{index:04d}",
+                "odb_id": f"{rng.getrandbits(128):032x}",
+                "status": STATES[index % len(STATES)],
                 "sale_price_cad": _sale_price(rng),
                 "event_ts": event_ts.isoformat().replace("+00:00", "Z"),
                 "grantors": [_grantor(rng)],

@@ -33,7 +33,7 @@ def test_generate_differs_by_seed() -> None:
 def test_generate_count_matches_request(count: int) -> None:
     records = generate(count=count, seed=1)
     assert len(records) == count
-    assert [record["state"] for record in records] == [
+    assert [record["status"] for record in records] == [
         STATES[i % len(STATES)] for i in range(count)
     ]
 
@@ -49,12 +49,12 @@ def test_generate_accepts_bounds() -> None:
     assert len(generate(count=MAX_COUNT)) == MAX_COUNT
 
 
-def test_record_shape_matches_provisional_contract() -> None:
+def test_record_shape_matches_core_v1_contract() -> None:
     record = generate(count=1, seed=3)[0]
     assert set(record) == {
-        "tx_id",
+        "transaction_id",
         "odb_id",
-        "state",
+        "status",
         "sale_price_cad",
         "event_ts",
         "grantors",

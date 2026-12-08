@@ -1,0 +1,89 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-79.2014, 43.5009]
+      },
+      "properties": {
+        "OBJECTID": 100001,
+        "GIS_ID": 100001,
+        "ADDRESS": "123 FAKE ST",
+        "FOLDERRSN": 100001,
+        "PERMITNUMBER": "26 000001 000 00",
+        "SUBDESC": "Single Family Detached",
+        "WORKDESC": "Alteration (Renovation)",
+        "ISSUEDATE": 1768435200000,
+        "INDATE": 1768435200000,
+        "STATUSDESC": "Applied",
+        "PROCESSDATE": 1768435200000,
+        "BUILDER": "FAKE BUILDER INC.",
+        "CONTRACTOR": "FAKE CONTRACTOR LTD.",
+        "EXPIRYDATE": null,
+        "GFA": "1000",
+        "SECOND_UNIT": "0",
+        "BEDROOMS": "3",
+        "STOREYS": "2",
+        "DWELLINGS": "1"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-79.2012, 43.5009]
+      },
+      "properties": {
+        "OBJECTID": 100003,
+        "GIS_ID": 100003,
+        "ADDRESS": "456 SAMPLE AVE",
+        "FOLDERRSN": 100003,
+        "PERMITNUMBER": "26 000002 000 00",
+        "SUBDESC": "Single Family Detached",
+        "WORKDESC": "New Building",
+        "ISSUEDATE": 1768521600000,
+        "INDATE": 1768521600000,
+        "STATUSDESC": "Issued",
+        "PROCESSDATE": 1768521600000,
+        "BUILDER": "EXAMPLE BUILDERS LTD.",
+        "CONTRACTOR": "SAMPLE CONTRACTING INC.",
+        "EXPIRYDATE": null,
+        "GFA": "1200",
+        "SECOND_UNIT": "0",
+        "BEDROOMS": "3",
+        "STOREYS": "2",
+        "DWELLINGS": "1"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-79.204, 43.5035]
+      },
+      "properties": {
+        "OBJECTID": 100007,
+        "GIS_ID": 100007,
+        "ADDRESS": "789 EXAMPLE RD",
+        "FOLDERRSN": 100007,
+        "PERMITNUMBER": "26 000003 000 00",
+        "SUBDESC": "Single Family Detached",
+        "WORKDESC": "New Building",
+        "ISSUEDATE": 1768608000000,
+        "INDATE": 1768608000000,
+        "STATUSDESC": "Applied",
+        "PROCESSDATE": 1768608000000,
+        "BUILDER": "SAMPLE HOMES INC.",
+        "CONTRACTOR": "FAKE CONTRACTOR LTD.",
+        "EXPIRYDATE": null,
+        "GFA": "1400",
+        "SECOND_UNIT": "0",
+        "BEDROOMS": "4",
+        "STOREYS": "2",
+        "DWELLINGS": "1"
+      }
+    }
+  ]
+}

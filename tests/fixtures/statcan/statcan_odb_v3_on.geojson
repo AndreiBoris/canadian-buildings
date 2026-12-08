@@ -1,0 +1,104 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-79.2002, 43.4998],
+            [-79.1998, 43.4998],
+            [-79.1998, 43.5002],
+            [-79.2002, 43.5002],
+            [-79.2002, 43.4998]
+          ]
+        ]
+      },
+      "properties": {
+        "fid": 1,
+        "id": "00000000000000000000000000000001",
+        "source_id": "FAKE-SOURCE-0001",
+        "source": "Fake Municipality",
+        "dataset": "Fake Building Footprints",
+        "csduid": "3520005",
+        "csdname": "Toronto",
+        "prov_terr": "ON",
+        "name": "..",
+        "type": "..",
+        "address": "..",
+        "year_built": "..",
+        "units": "..",
+        "floors": "..",
+        "sq_ft": "..",
+        "height": ".."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-79.2015, 43.5008],
+            [-79.2013, 43.5008],
+            [-79.2013, 43.501],
+            [-79.2015, 43.501],
+            [-79.2015, 43.5008]
+          ]
+        ]
+      },
+      "properties": {
+        "fid": 2,
+        "id": "00000000000000000000000000000002",
+        "source_id": "FAKE-SOURCE-0002",
+        "source": "Fake Municipality",
+        "dataset": "Fake Building Footprints",
+        "csduid": "3521010",
+        "csdname": "Brampton",
+        "prov_terr": "ON",
+        "name": "..",
+        "type": "..",
+        "address": "..",
+        "year_built": "..",
+        "units": "..",
+        "floors": "..",
+        "sq_ft": "..",
+        "height": ".."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-79.2032, 43.5019],
+            [-79.203, 43.5019],
+            [-79.203, 43.5021],
+            [-79.2032, 43.5021],
+            [-79.2032, 43.5019]
+          ]
+        ]
+      },
+      "properties": {
+        "fid": 3,
+        "id": "00000000000000000000000000000003",
+        "source_id": "FAKE-SOURCE-0003",
+        "source": "Fake Municipality",
+        "dataset": "Fake Building Footprints",
+        "csduid": "3530013",
+        "csdname": "Kitchener",
+        "prov_terr": "ON",
+        "name": "..",
+        "type": "..",
+        "address": "..",
+        "year_built": "..",
+        "units": "..",
+        "floors": "..",
+        "sq_ft": "..",
+        "height": ".."
+      }
+    }
+  ]
+}

@@ -219,7 +219,8 @@ lint: secrets-config-raw
 	check-jsonschema --builtin-schema vendor.github-issue-forms .github/ISSUE_TEMPLATE/work-item.yml
 	check-jsonschema --check-metaschema \
 	  contracts/http_defaults.schema.json contracts/federal_sources.schema.json \
-	  contracts/cities.schema.json contracts/dim_data_sources.schema.json
+	  contracts/cities.schema.json contracts/dim_data_sources.schema.json \
+	  contracts/property_transactions.schema.json
 	check-jsonschema --schemafile contracts/http_defaults.schema.json \
 	  ingestion/config/http_defaults.yaml
 	check-jsonschema --schemafile contracts/federal_sources.schema.json \

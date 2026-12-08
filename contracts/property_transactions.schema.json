@@ -1,0 +1,208 @@
+{
+  "$defs": {
+    "PropertyEncumbrance": {
+      "additionalProperties": false,
+      "properties": {
+        "amount_cad": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amount Cad"
+        },
+        "holder": {
+          "minLength": 1,
+          "title": "Holder",
+          "type": "string"
+        },
+        "type": {
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "holder"
+      ],
+      "title": "PropertyEncumbrance",
+      "type": "object"
+    },
+    "PropertyParty": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "ownership_pct": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Ownership Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "ownership_pct"
+      ],
+      "title": "PropertyParty",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "else": {
+    "properties": {
+      "_chaos_mode": {
+        "type": "null"
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "_data_origin": {
+        "const": "chaos_injected"
+      }
+    },
+    "required": [
+      "_data_origin"
+    ]
+  },
+  "properties": {
+    "_batch_id": {
+      "minLength": 1,
+      "title": "Batch Id",
+      "type": "string"
+    },
+    "_chaos_mode": {
+      "anyOf": [
+        {
+          "enum": [
+            "duplicate",
+            "late-arriving",
+            "bad-schema"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Chaos Mode"
+    },
+    "_data_origin": {
+      "enum": [
+        "real_data",
+        "synthetic_stream",
+        "synthetic_fixture",
+        "chaos_injected"
+      ],
+      "title": "Data Origin",
+      "type": "string"
+    },
+    "deed_covenants_or_notes": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Deed Covenants Or Notes"
+    },
+    "encumbrances": {
+      "items": {
+        "$ref": "#/$defs/PropertyEncumbrance"
+      },
+      "title": "Encumbrances",
+      "type": "array"
+    },
+    "event_ts": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Event Ts"
+    },
+    "grantees": {
+      "items": {
+        "$ref": "#/$defs/PropertyParty"
+      },
+      "title": "Grantees",
+      "type": "array"
+    },
+    "grantors": {
+      "items": {
+        "$ref": "#/$defs/PropertyParty"
+      },
+      "minItems": 1,
+      "title": "Grantors",
+      "type": "array"
+    },
+    "odb_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Odb Id",
+      "type": "string"
+    },
+    "sale_price_cad": {
+      "minimum": 0,
+      "title": "Sale Price Cad",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "LISTED",
+        "CONDITIONAL",
+        "CLOSED",
+        "REGISTERED"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "transaction_id": {
+      "minLength": 1,
+      "title": "Transaction Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "_data_origin",
+    "_batch_id",
+    "transaction_id",
+    "odb_id",
+    "status",
+    "sale_price_cad",
+    "grantors",
+    "grantees",
+    "encumbrances"
+  ],
+  "then": {
+    "properties": {
+      "_chaos_mode": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "_chaos_mode"
+    ]
+  },
+  "title": "property_transactions v1 event",
+  "type": "object"
+}
