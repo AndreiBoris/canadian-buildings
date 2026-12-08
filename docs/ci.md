@@ -29,9 +29,11 @@ pinned actions run on Node 24.
 | Type check | `make typecheck` | pyrefly against the locked `/opt/venv` |
 | Tests | `make test` | pytest from `/opt/venv` |
 
-`make lint` also checks the four `contracts/*.schema.json` files against their
+`make lint` also checks the five `contracts/*.schema.json` files against their
 metaschema and validates `ingestion/config/http_defaults.yaml`,
-`federal_sources.yaml`, and `cities.yaml` against their schemas.
+`federal_sources.yaml`, and `cities.yaml` against their schemas. The fifth
+contract, `property_transactions.schema.json`, is validated against the producer
+output by the contract tests in `make test`.
 
 All four gate steps run even if an earlier gate fails, so one CI run reports
 every failure instead of hiding later problems behind a fail-fast step.
