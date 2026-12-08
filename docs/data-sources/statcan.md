@@ -191,7 +191,8 @@ within the same `csduid`.
 ## Licence & Attribution
 
 Both ODB v3 and ODA v1 are published by Statistics Canada under the **Open
-Government Licence – Canada**.
+Government Licence – Canada**. The consolidated, config-synced attributions for
+all sources live in [`docs/attribution.md`](../attribution.md).
 
 - **License ID:** `ogl-canada`
 - **Licence Name:** `Open Government Licence – Canada`
