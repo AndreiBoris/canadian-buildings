@@ -143,15 +143,19 @@ tier where the behavior can be exercised.
 
 ### Compose profiles
 
-`infra/docker-compose.yml` grows through Compose profiles rather than one large
-default stack:
+`infra/docker-compose.yml` keeps the base stack unprofiled and uses profiles
+only for optional services:
 
-- **`core`** (default) — Garage, Postgres 18, and Lakekeeper. Phase 1 stays
-  under roughly 400 MB idle RAM.
+- **base (no profile)** — Garage, Postgres 18, and Lakekeeper.
+  `docker compose up -d` starts them; Phase 1 stays under roughly 400 MB idle
+  RAM.
 - **`streaming`** — Redpanda, added in Phase 2.
-- **`lineage`** — Marquez and Dagster, added in Phase 4.
+  `docker compose --profile streaming up -d` starts the base stack plus
+  Redpanda.
+- **`lineage`** — Marquez (API and web UI), added in Phase 4. Dagster is not
+  containerized; it runs from the host `.venv`.
 
-All profiles use pinned image tags, `127.0.0.1:` loopback bindings, and
+All services use pinned image tags, `127.0.0.1:` loopback bindings, and
 idempotent Python bootstrappers under `infra/`. Bootstrappers are never shell
 scripts. `src/canadian_buildings/` never imports `infra/`.
 
@@ -177,8 +181,15 @@ order:
 2. Iceberg table properties;
 3. OpenLineage dataset facets in Marquez.
 
-Phase 5's erasure job queries the Marquez facets, so Phase 2 must populate them
-rather than inventing a separate tag store.
+The handoff is split by phase:
+
+1. **Phase 2** writes `pii: true` from the Git contract into **Iceberg table
+   properties**.
+2. **Phase 4** emits those properties as **OpenLineage dataset facets** into
+   Marquez.
+3. **Phase 5** queries the Marquez facets to drive erasure.
+
+Phase 2 must not invent a separate tag store.
 
 ## 4. Phase 0 — Repository hygiene, city discovery, and dev bootstrap
 
@@ -206,8 +217,9 @@ slated for extraction into its own repository.
 - Lock the OpenRouter account to ZDR with prompt and completion logging
   disabled.
 - Commit unmistakably fabricated fixtures (`123 Fake Street`, `X0X 0X0`, Lake
-  Ontario coordinates) and support `--offline` and `USE_FIXTURES=true` so CI
-  and reviewers can run the stack with zero external network calls.
+  Ontario coordinates) and support `USE_FIXTURES=true` so CI and reviewers can
+  run the stack with zero external network calls. The `--offline` CLI flag
+  lands in Phase 2 with the ingestion adapters.
 - Document OGL attribution and the zero-real-PII guarantee in `README.md`.
 - Run a brief city exploration and record the result in `cities.yaml`. Verify
   overlap across StatCan ODB, StatCan ODA, and two or three municipal permit
@@ -255,45 +267,50 @@ Garage (lightweight S3-compatible object store), Apache Iceberg, Lakekeeper
   detection.
 - Partition Garage into three buckets with separate lifecycle
   responsibilities:
-  - **`landing`** (no Iceberg) — ephemeral raw municipal CSV, JSON, and GPKG
-    downloads with a 30-day S3 lifecycle expiration rule using Garage's
-    `<Filter>` XML syntax.
-  - **`warehouse`** (Iceberg and Lakekeeper only) — zero bucket-level TTLs.
-    All tabular datasets communicate through the Lakekeeper REST API,
-    committing atomic Iceberg snapshots with ACID transactions, time travel,
-    and positional deletes.
-  - **`serving`** (no Iceberg) — non-tabular AI and GIS serving artifacts:
-    LanceDB vector tables and future `.pmtiles` or GeoParquet map assets.
+    - **`landing`** (no Iceberg) — ephemeral raw municipal CSV, JSON, and GPKG
+      downloads with a 30-day S3 lifecycle expiration rule using Garage's
+      `<Filter>` XML syntax.
+    - **`warehouse`** (Iceberg and Lakekeeper only) — zero bucket-level TTLs.
+      All tabular datasets communicate through the Lakekeeper REST API,
+      committing atomic Iceberg snapshots with ACID transactions, time travel,
+      and positional deletes.
+    - **`serving`** (no Iceberg) — non-tabular AI and GIS serving artifacts:
+      LanceDB vector tables and future `.pmtiles` or GeoParquet map assets.
 - Document SeaweedFS portability rules in `infra/README.md`:
-  - use the vendor-neutral local hostname `127.0.0.1 s3.local` in
-    `/etc/hosts` and Docker Compose to avoid container-versus-host
-    split-brain;
-  - lock the canonical bucket names (`landing`, `warehouse`, `serving`) so
-    `s3://warehouse/...` manifests need no rewrite if migrated with `rclone`;
-  - enforce `s3.path-style-access = true` across Lakekeeper, DuckDB,
-    PyIceberg, and LanceDB;
-  - avoid S3 bucket versioning and AWS STS credential vending. Rely on
-    Iceberg snapshot versioning and three bucket-scoped non-owner keys
-    (`warehouse_rw`, `landing_rw`, `serving_rw`) plus an ephemeral
-    `bootstrap_lifecycle` key pattern;
-  - bind host ports to loopback only (`127.0.0.1:`) and use local
-    `allowall` Lakekeeper auth.
+    - use the vendor-neutral local hostname `127.0.0.1 s3.local` in
+      `/etc/hosts` and Docker Compose to avoid container-versus-host
+      split-brain;
+    - lock the canonical bucket names (`landing`, `warehouse`, `serving`) so
+      `s3://warehouse/...` manifests need no rewrite if migrated with `rclone`;
+    - enforce `s3.path-style-access = true` across Lakekeeper, DuckDB,
+      PyIceberg, and LanceDB;
+    - avoid S3 bucket versioning and AWS STS credential vending. Rely on
+      Iceberg snapshot versioning and three bucket-scoped non-owner keys
+      (`warehouse_rw`, `landing_rw`, `serving_rw`) plus an ephemeral
+      `bootstrap_lifecycle` key pattern;
+    - bind host ports to loopback only (`127.0.0.1:`) and use local
+      `allowall` Lakekeeper auth.
 
 ### Interfaces and dependencies
 
 The S3 endpoint, Lakekeeper REST endpoint, and Postgres roles are the shared
-interfaces for all later phases. Phase 1 uses the `core` Compose profile and
-stays under roughly 400 MB idle RAM.
+interfaces for all later phases. Phase 1 uses the unprofiled base Compose stack
+and stays under roughly 400 MB idle RAM.
 
 ### Exit criteria
 
-- `docker compose --profile core up -d` brings Garage, Postgres 18, and
-  Lakekeeper to a healthy state.
+- `docker compose up -d` brings Garage, Postgres 18, and Lakekeeper to a
+  healthy state.
 - A PyIceberg smoke test creates a namespace and table, commits rows, and reads
   snapshot metadata back through Lakekeeper.
+- DuckDB reads the same table through the Iceberg REST extension, proving the
+  `remote-signing-enabled: false` and region `garage` settings.
 - The `landing` bucket has a 30-day expiration rule; `warehouse` and `serving`
   have none.
 - `infra/README.md` records the SeaweedFS migration rules.
+- `make verify-infra` and `infra-ci.yml` pass, proving scoped S3 key
+  boundaries, Postgres 18 per-role `public` schema isolation, and the PyIceberg
+  write to DuckDB read round-trip.
 
 **Why this order:** it establishes immutable, catalog-governed state on local
 object storage with a config-only path to SeaweedFS or cloud S3 later.
@@ -327,8 +344,8 @@ versioned Git data contract, which defines schema types, semantic assertions
 (for example, `sale_price_cad >= 0`), and `pii: true` tags.
 
 - **Pass path** — validated events commit directly to the typed
-  `ingest_transactions.property_transactions` table, with governance tags
-  attached in the catalog.
+  `ingest_transactions.property_transactions` table, with `pii: true` tags
+  written into Iceberg table properties.
 - **Fail path** — contract violations are wrapped in an error-envelope JSON
   and routed to `ingest_transactions.dlq_property_transactions` without
   halting the stream.
@@ -343,7 +360,9 @@ Scoped keys: Track A uses `landing_rw` and `warehouse_rw`; Track B uses
 
 Track A depends on the Phase 0 city config and fixtures. Track B depends on
 the `property_transactions` contract and the Phase 0 producer. Both depend on
-the Phase 1 landing and warehouse buckets.
+the Phase 1 landing and warehouse buckets. The `streaming` Compose profile is
+enabled with `docker compose --profile streaming up -d`, which starts the
+unprofiled base stack plus Redpanda.
 
 ### Exit criteria
 
@@ -432,10 +451,13 @@ Dagster (`dagster dev`) and OpenLineage feeding Marquez.
   downstream AI and serving assets.
 - Configure Dagster, ingestion workers, and SQLMesh to emit OpenLineage JSON
   events (`RunEvent`, `DatasetEvent`, `JobEvent`) into Marquez, including
-  custom `_data_origin` provenance facets and column-level `pii: true` tags.
+  custom `_data_origin` provenance facets and column-level `pii: true` tags
+  sourced from Iceberg table properties.
 - Schedule periodic Iceberg maintenance assets on the `warehouse` bucket:
   small-file compaction (`rewrite_data_files`) and snapshot expiration.
-- Add the `lineage` Compose profile for Marquez and Dagster.
+- Add the `lineage` Compose profile for Marquez (API and web UI). Run
+  `dagster dev` from the host `.venv`, pointed at `127.0.0.1:5432/dagster_db`
+  and the Marquez API at `127.0.0.1:5000`.
 - Verify on first boot that Marquez's bundled Flyway 8.5.13 and Postgres JDBC
   driver accept Postgres 18. The explicit `OWNER` role on `marquez_db` solves
   the Postgres 15+ public-schema permission break; the Flyway check is a
@@ -446,8 +468,8 @@ Scoped keys: `warehouse_rw` for maintenance assets.
 ### Interfaces and dependencies
 
 Phase 4 observes the Phase 2 ingestion and Phase 3 transformation assets. It
-depends on the Phase 1 Postgres roles and on the governance tags written in
-Phase 2.
+depends on the Phase 1 Postgres roles and on the `pii: true` Iceberg table
+properties written in Phase 2.
 
 ### Exit criteria
 
@@ -484,10 +506,12 @@ workflow.
 - **Tag-driven automated erasure.** A governance asset accepts an `owner_id`
   (simulating a deletion request), queries the OpenLineage API for every
   restricted ingestion or vault table carrying that `pii: true` tag, and
-  executes Iceberg row-level positional deletes (plus a LanceDB metadata purge
-  when applicable). De-identified aggregate metrics remain intact.
+  executes Iceberg row-level positional deletes. De-identified aggregate
+  metrics remain intact. Phase 6 extends the same workflow to the LanceDB
+  metadata purge.
 
-Scoped keys: `warehouse_rw`.
+Scoped keys: `warehouse_rw` for Iceberg positional deletes. Add `serving_rw`
+when Phase 6 wires the LanceDB metadata purge.
 
 ### Interfaces and dependencies
 
@@ -571,32 +595,32 @@ plus a `.pmtiles` stretch goal).
   `system_finops` Iceberg table to track cost and compute per data asset.
 - **Chaos GameDay CLI (`producer/chaos.py`).** Prove end-to-end resilience
   with five explicit failure flags:
-  - `--break-schema` — mutate a nested `property_transactions` field type and
-    confirm the event is quarantined to the Iceberg DLQ without halting
-    ingestion.
-  - `--spike-nulls` — corrupt spatial or cost columns and confirm the Soda
-    observability monitor flags drift in Marquez and blocks promotion.
-  - `--inject-pii-leak` — run an intentional fixture that pushes
-    `BUILDER_NAME` or unmasked grantee PII toward Core and confirm the
-    fail-fast privacy assertion blocks deployment.
-  - `--drift-text-topic` — inject off-domain noise into unstructured payloads
-    and confirm the Phase 6 evaluation gate fails recall/faithfulness and
-    rejects LanceDB alias promotion.
-  - `--gdpr-erase` — trigger OpenLineage-guided positional deletes for a
-    synthetic `owner_id` across every `pii: true`-tagged table.
+    - `--break-schema` — mutate a nested `property_transactions` field type and
+      confirm the event is quarantined to the Iceberg DLQ without halting
+      ingestion.
+    - `--spike-nulls` — corrupt spatial or cost columns and confirm the Soda
+      observability monitor flags drift in Marquez and blocks promotion.
+    - `--inject-pii-leak` — run an intentional fixture that pushes
+      `BUILDER_NAME` or unmasked grantee PII toward Core and confirm the
+      fail-fast privacy assertion blocks deployment.
+    - `--drift-text-topic` — inject off-domain noise into unstructured payloads
+      and confirm the Phase 6 evaluation gate fails recall/faithfulness and
+      rejects LanceDB alias promotion.
+    - `--gdpr-erase` — trigger OpenLineage-guided positional deletes for a
+      synthetic `owner_id` across every `pii: true`-tagged table.
 - **Map evolution.**
-  - **v1 target** — municipal, ward, and CSD rollups plus time-grain rollups,
-    and de-identified building and permit lifecycle marts. These drive the
-    initial charts, area tables, and dynamic OGL attribution footers from
-    `dim_data_sources`.
-  - **v1.1 stretch** — materialize DuckDB H3 hexagonal grid rollups
-    (resolution 8–9) for zoomed-out redevelopment heatmaps. Export
-    de-identified ODB polygons and permit points with Unix epoch
-    `start_ts`/`end_ts` properties to `.pmtiles` (through tippecanoe or
-    ogr2ogr) in the `serving` bucket. MapLibre GL JS or Deck.gl filters
-    timestamps directly on the GPU for 60 FPS forward and backward scrubbing,
-    with a max-zoom and synthetic-fixture guardrail if the map is ever exposed
-    publicly.
+    - **v1 target** — municipal, ward, and CSD rollups plus time-grain rollups,
+      and de-identified building and permit lifecycle marts. These drive the
+      initial charts, area tables, and dynamic OGL attribution footers from
+      `dim_data_sources`.
+    - **v1.1 stretch** — materialize DuckDB H3 hexagonal grid rollups
+      (resolution 8–9) for zoomed-out redevelopment heatmaps. Export
+      de-identified ODB polygons and permit points with Unix epoch
+      `start_ts`/`end_ts` properties to `.pmtiles` (through tippecanoe or
+      ogr2ogr) in the `serving` bucket. MapLibre GL JS or Deck.gl filters
+      timestamps directly on the GPU for 60 FPS forward and backward scrubbing,
+      with a max-zoom and synthetic-fixture guardrail if the map is ever exposed
+      publicly.
 
 Scoped keys: `serving_rw` for writes and `warehouse_rw` for reads.
 
@@ -660,7 +684,8 @@ redesign.
 Running Spark, JVM Kafka, and DataHub locally burns 16+ GB of RAM while idle.
 Garage, Lakekeeper, Redpanda (`--memory 512M`), DuckDB, SQLMesh, Dagster,
 Marquez, Soda Core, LanceDB, and BSL run the full eight-phase stack in roughly
-3–5 GB of RAM while passing Arrow frames in memory inside one shared `.venv`.
+3–5 GB of RAM while passing Arrow frames in memory inside the host `.venv`
+(locked to one `uv.lock`).
 
 Every boundary uses an open wire standard: Iceberg REST, S3, the Kafka
 protocol, and OpenLineage. Production scale is therefore a config swap, not an
