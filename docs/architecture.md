@@ -5,7 +5,8 @@ doc_authority: intent
 # Target Architecture
 
 > **Status:** Target design — not implemented. Implementation status is tracked
-> by project milestones.
+> by project milestones. The phased build plan and cross-phase rules live in
+> [`roadmap.md`](roadmap.md).
 
 ## System & Boundary Map
 
@@ -86,7 +87,7 @@ flowchart TB
         DAG["Dagster (dagster dev)<br/>Assets, Soda Checks & Compaction"]:::ctrl
         MARQ["OpenLineage -> Marquez<br/>(Column Lineage, _data_origin, pii Tags)"]:::ctrl
         ERASE["Tag-Driven Erasure Asset<br/>(Iceberg Positional Deletes)"]:::ctrl
-        PG[("Shared Postgres 16<br/>catalog_db | dagster_db | marquez_db")]:::infra
+        PG[("Shared Postgres 18<br/>catalog_db | dagster_db | marquez_db")]:::infra
         LAKE["Lakekeeper<br/>(Rust Iceberg REST Catalog)"]:::infra
     end
 

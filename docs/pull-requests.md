@@ -95,7 +95,7 @@ Closes #4
 The project now has working S3-compatible storage and an Iceberg catalog, so later pipeline work can write and query real tables instead of mocks. Developers can bring the whole stack up locally with one `docker compose up`, removing the shared-cluster bottleneck from early development. Keeping both pieces open-source and S3-compatible means the same code paths survive the move to hosted infrastructure.
 
 ### What Changed & Why
-- Added `docker-compose.yml` services for Garage (`s3.local`), shared Postgres 16 (`catalog_db`, `dagster_db`, `marquez_db`), and Lakekeeper with path-style S3 access enabled.
+- Added `docker-compose.yml` services for Garage (`s3.local`), shared Postgres 18 (`catalog_db`, `dagster_db`, `marquez_db`), and Lakekeeper with path-style S3 access enabled.
 - Added an idempotent bootstrap script creating `landing` (30-day S3 lifecycle rule using Garage's `<Filter>` XML syntax), `warehouse` (no TTL), and `serving` (no TTL).
 - Documented `/etc/hosts` setup and SeaweedFS migration constraints in `infra/README.md`.
 - *Deviation from ticket:* Pinned Garage to a fixed layout version in `garage.toml` so restarts don't reset bucket keys locally.

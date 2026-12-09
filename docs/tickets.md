@@ -131,13 +131,13 @@ Project fields: Plane `Data & Compute` · Effort `Medium`
 ````markdown
 ### Goal
 
-Stand up the local S3 object store (Garage), shared Postgres 16 metadata DB, and
+Stand up the local S3 object store (Garage), shared Postgres 18 metadata DB, and
 Lakekeeper REST catalog so all downstream phases can commit Iceberg snapshots
 without bucket-TTL collisions.
 
 ### Scope
 
-- [ ] Add `docker-compose.yml` services for Garage (`s3.local`), Postgres 16 (`catalog_db`, `dagster_db`, `marquez_db`), and Lakekeeper
+- [ ] Add `docker-compose.yml` services for Garage (`s3.local`), Postgres 18 (`catalog_db`, `dagster_db`, `marquez_db`), and Lakekeeper
 - [ ] Bootstrap three Garage buckets: `landing` (30-day S3 lifecycle rule), `warehouse` (no TTL), and `serving` (no TTL)
 - [ ] Configure `s3.path-style-access = true` and document SeaweedFS portability rules in `infra/README.md`
 - [ ] Add a 10-row PyIceberg smoke test writing/reading a dummy table in `warehouse` via Lakekeeper
