@@ -155,6 +155,7 @@ intentionally absent until their phases add real content.
 ## Where to go next
 
 - Target architecture and data boundaries: [docs/architecture.md](docs/architecture.md)
+- Phased build plan and cross-phase rules: [docs/roadmap.md](docs/roadmap.md)
 - Sandbox and dependency workflow: [docs/agent_sandbox.md](docs/agent_sandbox.md)
 - CI and the quality gate: [docs/ci.md](docs/ci.md)
 - Repository setup and docs-bot fork guide: [docs/setup.md](docs/setup.md)
