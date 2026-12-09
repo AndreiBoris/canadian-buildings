@@ -12,12 +12,14 @@ never leak into ingestion, transformation, or serving code.
 
 Production code must not import `producer`.
 
-- `producer` is banned via Ruff `TID251`
-  (`[tool.ruff.lint.flake8-tidy-imports.banned-api]` in `pyproject.toml`).
-- `producer/**` is exempt through `[tool.ruff.lint.per-file-ignores]`.
-- `tests/repo/test_producer_boundary.py` runs the real Ruff config and fails if
-  the guard is removed, so the required `quality-gate` check protects it on
-  every pull request.
+- The import graph is enforced by `tests/repo/test_import_boundaries.py`, which
+  parses every first-party module and fails on any import of `producer` from
+  outside `producer/`.
+- Ruff `TID251` is reserved for global API bans such as `pytest.skip`; it has
+  no per-file exemptions, so the skip ban applies inside `producer/` too.
+- The required `quality-gate` check runs that test through `make test` on every
+  pull request, so the guard is protected even though `producer/` changes are
+  path-filtered.
 
 Data flows out of this boundary through files or a broker, never through a
 Python import from the pipeline.

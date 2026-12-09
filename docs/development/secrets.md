@@ -136,6 +136,13 @@ uses embedded defaults, as described above.
 secret therefore fails `make secrets`; that is intentional. Never put a real
 secret in a local file inside the worktree.
 
+`make infra-env` follows the same rule. Its default write target is
+`$CANADIAN_BUILDINGS_ENV_FILE` if set, otherwise
+`${XDG_CONFIG_HOME:-~/.config}/canadian-buildings/.env`; it never selects a
+repo-local `.env` implicitly. Writing into a worktree requires an explicit
+`make infra-env ENV_FILE=.env` (or `--env-file .env`) and will make
+`make secrets` fail until the file is removed or moved.
+
 ## Validation and redaction
 
 - `--validation` stays off in the sandbox, hooks, and CI. It would send

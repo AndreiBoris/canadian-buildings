@@ -1,7 +1,7 @@
 """Contract validation for the property_transactions v1 event shape.
 
 The producer CLI is invoked as a black box over stdout. This keeps the
-``TID251`` import boundary intact while letting ``make verify`` catch
+producer import boundary intact while letting ``make verify`` catch
 producer/contract drift before commit.
 """
 

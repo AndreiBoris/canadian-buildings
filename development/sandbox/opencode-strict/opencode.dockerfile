@@ -134,7 +134,7 @@ RUN set -x \
     && pyrefly --version \
     && test -x /opt/venv/bin/python \
     && test ! -w /opt/venv \
-    && /opt/venv/bin/python -c "import duckdb; assert duckdb.sql('SELECT 1').fetchone() == (1,)" \
+    && /opt/venv/bin/python -c "import duckdb; assert duckdb.execute('SELECT 1').fetchone() == (1,)" \
     && tools="$(uv tool list)" \
     && printf '%s\n' "$tools" \
     && test "$(printf '%s\n' "$tools" | grep -c '^ruff')" -eq 1

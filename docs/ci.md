@@ -138,7 +138,7 @@ cannot drift.
 PRs never wait on a path-filtered required check.
 
 - The synthetic boundary is enforced on every PR by
-  `tests/repo/test_producer_boundary.py`, which runs inside `quality-gate`
+  `tests/repo/test_import_boundaries.py`, which runs inside `quality-gate`
   through `make test`.
 - Producer CI reuses the baked image via
   `.github/actions/build-sandbox-image` with an **empty** cache scope, so it

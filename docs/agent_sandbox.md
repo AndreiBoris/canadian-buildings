@@ -82,6 +82,8 @@ make sbx-new SBX_RM_FLAGS=--force
 | `make lock` | `uv lock --no-build --no-python-downloads` in a throwaway digest-pinned Python-enabled `uv` container (host only) |
 | `make uv-digest` | prints the build-stage `ghcr.io/astral-sh/uv` index digest for review |
 | `make uv-lock-digest` | prints the lock-stage Python-enabled `uv` index digest for review |
+| `make host-venv` | `uv sync --frozen` on the host; creates or refreshes the host `.venv` from `uv.lock` |
+| `make infra-env` | `uv run --frozen python -m infra.env_gen` on the host; `"$VENV_PYTHON" -m infra.env_gen` inside sbx (uv would sync a project `.venv` in the mount); merge-only local infra secrets, written outside the worktree by default |
 | `make contracts` | regenerates the committed `contracts/*.schema.json` files from the Pydantic config models (sandbox-aware) |
 | `make sbx` | re-attaches when the hash stamp and sandbox match; otherwise runs `sbx-new` |
 | `make sbx-new` | `sbx-settings` → `sbx-rm` (WAL flush) → stamp → `SBX_KIT_BUILDER=sandbox sbx run --name opencode-worktrees opencode .` |
@@ -245,7 +247,7 @@ yamllint --version && check-jsonschema --version
 actionlint -version && hadolint --version && shellcheck --version
 betterleaks version && yq --version
 /opt/venv/bin/python --version
-/opt/venv/bin/python -c "import duckdb; assert duckdb.sql('SELECT 1').fetchone() == (1,)"
+/opt/venv/bin/python -c "import duckdb; assert duckdb.execute('SELECT 1').fetchone() == (1,)"
 /opt/venv/bin/python -m pytest --version
 test ! -w /opt/venv && echo "/opt/venv is read-only"
 ```
@@ -286,7 +288,7 @@ wrapper. Producer tests are excluded from `make verify` on purpose: the
 `producer/` package is an isolated synthetic-data boundary
 ([`producer/README.md`](../producer/README.md)), and the advisory
 `producer-ci` workflow runs this target on producer changes. The import fence
-itself is enforced on every PR by `tests/repo/test_producer_boundary.py`.
+itself is enforced on every PR by `tests/repo/test_import_boundaries.py`.
 
 - A **stopped** sandbox is started on demand by `sbx exec`. The commit proceeds
   once the sandbox is up; expect a short boot delay.
@@ -333,6 +335,17 @@ pinned tags; compare the output with the values in the Dockerfile/Makefile.
 - **Host-Proxy Secret Injection:** API keys live in the OS keychain (`sbx secret`); the sandbox only sees placeholders while an outbound host proxy injects real keys at the boundary.
 - **Scoped Workspace:** Only explicitly passed directories are bind-mounted (at identical host paths). `~/.config/opencode` is **not** mounted—keep project configs in repo-level `opencode.json` / `.opencode/`.
 - **Workspace `.env` Warning:** Any `.env` inside a mounted repo is readable by the agent. Keep real keys out of mounted `.env` files.
+- **Infra Dummy Credentials:** Explicit `CANADIAN_BUILDINGS_ENV_FILE` and explicit
+  `env_file` inputs always win. For implicit loading only, the shared resolver
+  returns deterministic dummy values for every managed runtime/admin secret when
+  `/etc/opencode/sandbox` exists. Without an explicit override, real infra env
+  files are not read for those keys inside sbx. Outside sbx, the resolver uses
+  `CANADIAN_BUILDINGS_ENV_FILE` → repo-local `.env` → XDG config.
+- **Injection Scope:** sbx `credential@1` injection is HTTPS-header-only. It
+  covers the OpenRouter sentinel today and can cover HTTPS APIs such as
+  Lakekeeper later. It cannot transparently sign Garage S3 requests or
+  authenticate Postgres/TCP. Live infra integration runs from the host `.venv`
+  or the future `make verify-infra` path, not inside the agent sandbox.
 
 ## Setup Guide
 

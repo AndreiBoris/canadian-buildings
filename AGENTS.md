@@ -137,6 +137,12 @@ worktree.
 
 ## 11. Coding Standards
 - Type hints on all public functions
+- Docstrings on public entry points (CLI `main`, `from_env`/loaders, exported
+  classes) covering the loading contract, defaults, and failure modes; skip
+  boilerplate `Args:`/`Returns:` that repeat type hints
+- Comment non-obvious guards and invariants with *why*, not *what*; prefer a
+  self-documenting function name and reserve comments for the reason a name
+  cannot carry
 - Tests for all pure functions in core/ and pipeline/
 - Max line length
 - Use `| None` over `Optional` (Python 3.10+)
