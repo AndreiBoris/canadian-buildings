@@ -5,7 +5,7 @@ doc_authority: intent
 # MLOps Canada Construction — Agent Context
 
 ## 1. System Overview
-  ← A 2026-era MLOps system ingesting Canada federal building registry data (OBD), federal address to coordinate mapping (ODA), and building permits data across multiple Canadian cities, along with synthetic data for transactions transferring ownership of these addresses.
+A 2026-era MLOps system ingesting Canada federal building registry data (OBD), federal address to coordinate mapping (ODA), and building permits data across multiple Canadian cities, along with synthetic data for transactions transferring ownership of these addresses.
 
 ## 2. Core Tech Stack
 
@@ -50,12 +50,11 @@ doc_authority: fact   # or intent
 `AGENTS.md` is `intent`. The docs bot’s operating manual is
 `docs/docs-bot.md`; one-time setup and fork instructions are in `docs/setup.md`.
 
-Phase and spec tracking lives in GitHub Projects. Do not scaffold empty
-`docs/specs/` or `docs/development/` directories or promise docs that are not
-written. If a component later needs a detailed Markdown spec, add it then, with
-front matter.
+Phase and spec tracking lives in GitHub Projects. Do not scaffold empty `docs/`
+subdirectories or promise docs that are not written. If a component later needs
+a detailed Markdown spec, add it then, with front matter.
 
-## 4. Operational Constraints (generalized principles)
+## 4. Operational Constraints
 1. **Separation of concerns** — UI files are thin wiring; domain logic lives in separate modules
 2. **No secrets in output** — API keys, tokens, credentials never rendered, logged, or echoed
 3. **Python/scripts own the numbers** — critical values computed by deterministic code, LLM output is advisory
@@ -67,9 +66,11 @@ front matter.
    `development/sandbox/opencode-strict/opencode.dockerfile` and rebuilding
    (`make sbx-new`) — a reviewed change, not an agent workaround.
 
-## 5. Workflow: Issue Tracking with github projects
+## 5. Workflow: Issue Tracking with GitHub Projects
 
-Tie work to github project tickets. Ideally to an existing ticket that already exists (should generally be specified at the start of a piece of work in almost eery case), or by creating a ticket to track work that is doesn't already have a github project ticket assigned for it.
+Tie work to GitHub Project tickets. Prefer an existing ticket and name it at the
+start of the work; create a ticket only when the work has no GitHub Project
+ticket yet.
 
 Ticket format (title, body, project fields, milestones): see `docs/tickets.md`.
 PR format (title, body, stacking): see `docs/pull-requests.md`.
@@ -87,16 +88,14 @@ Instead, start from the directory containing the worktrees (called
 worktree.
 
 ## 6. Workflow: Starting New Work
-- Git worktree procedure (create worktree, move session, work, commit)
-- Generalized from the existing script — no project-specific assumptions
+- Create a worktree from `main`, move the session into it, do the work, and commit locally
 - Run `make hooks` once per clone — installs the branch-name hook (see `docs/branches.md`)
 
-## 7. Workflow: Stacked Branches (generalized from Stacked PRs)
+## 7. Workflow: Stacked Branches
 - When to stack: distinct independently-reviewable stages where later work depends on earlier
 - When not to stack: single concern, speculative work, same-file conflicts
 - One stack = one worktree; switch layers with `git checkout` inside it
 - Merge bottom-up
-- Generalized — not tied to `gh stack`, just describes the branching pattern
 
 ## 8. Workflow: Task Status Bookkeeping
 - git project statuses map the lifecycle:
@@ -143,22 +142,42 @@ worktree.
 - Comment non-obvious guards and invariants with *why*, not *what*; prefer a
   self-documenting function name and reserve comments for the reason a name
   cannot carry
-- Tests for all pure functions in core/ and pipeline/
-- Max line length
-- Use `| None` over `Optional` (Python 3.10+)
+- Tests for all pure functions plus boundary/contract tests for I/O, config, and
+  CLI entrypoints
 - Run quality gate before committing
 
 ## 12. Testing & Fail-Closed Invariants
 
-- **Hermetic toolchain assumption:** Every tool baked into the sandbox image
+- **Never weaken an assertion:** Do not delete, relax, `xfail`, or rewrite an
+  existing assertion to make a change pass. A behavior change needs a spec or
+  ticket update first; otherwise fix the code until the assertion holds.
+- **Reproduce first:** For every bug fix, add a test that fails on the current
+  code for the reported reason, then make it pass. If the failure cannot be
+  reproduced, stop and report it instead of guessing.
+- **No internal mock choreography or tautological tests:** Do not assert that an
+  internal collaborator was called, or that a stub returned what it was
+  configured to return. Test observable behavior through the real code path;
+  assert on an external boundary (retry count, HTTP payload, emitted record)
+  only when that boundary is the contract. Do not write tests that restate the
+  implementation or assert a constant.
+- **Hermetic determinism:** Tests must not depend on wall-clock time, network,
+  ambient environment, shared mutable state, or random ordering. Use
+  `tmp_path`, `monkeypatch`, fixed seeds, and programmatic builders; cover
+  boundary and error cases, not just the happy path.
+- **Fail closed, no silent degradation:** Every tool baked into the sandbox image
   (`ruff`, `pyrefly`, `yq`, `jq`, `check-jsonschema`, `betterleaks`) is a hard
-  requirement. Never add `pytest.mark.skipif`, `shutil.which` guards, or
-  fallback paths for missing toolchain binaries—a missing tool must fail
-  loudly.
-- **No silent degradation:** Tests and gates must fail closed. Do not skip
-  tests, swallow exceptions, or pass CLI flags (`--select`, `--config`, etc.)
-  that override or mask the repository's real configuration.
-- **Prove the failure mode:** Every regression or guardrail test must test
-  behavior against the real config/code path, not a mocked copy or config
-  parse. Before finishing a guardrail test, verify mentally (or locally) what
-  single-line deletion in the repo would make the test fail.
+  requirement; a missing tool must fail loudly. Never add `shutil.which`
+  guards, `pytest.mark.skipif`, or fallback paths. Do not skip tests, swallow
+  exceptions, add ad-hoc per-test warning filters, or pass CLI flags
+  (`--select`, `--config`, `-W ignore`, etc.) that override or mask the
+  repository's real configuration. `pyproject.toml` enables
+  `--strict-markers`, `--strict-config`, `--tb=short`, `xfail_strict`, and
+  warnings-as-errors; register new markers there and fix warnings. An
+  unavoidable third-party deprecation filter belongs in `pyproject.toml` with a
+  narrow module/message match and a comment explaining why.
+- **Prove the failure mode; iterate in two speeds:** Every regression or
+  guardrail test must exercise the real config/code path, not a mocked copy or
+  config parse. Before finishing, identify the single-line deletion that would
+  make the test fail. While iterating, run
+  `pytest <path> -q --tb=short --maxfail=3`; run `make verify` before commit as
+  the only full gate.

@@ -27,7 +27,9 @@ exclude-newer = "7 days"
 minversion = "9.0"
 testpaths = ["tests"]
 pythonpath = ["src", "."]
-addopts = "-ra -m 'not infra'"
+addopts = "-ra -m 'not infra' --strict-markers --strict-config --tb=short"
+xfail_strict = true
+filterwarnings = ["error"]
 markers = [
   "infra: live-container infrastructure tests; excluded from make verify",
 ]
@@ -38,7 +40,7 @@ target-version = "py314"
 src = ["src", "tests", "infra"]
 
 [tool.ruff.lint]
-select = ["B", "E", "F", "I", "RUF", "SIM", "TID", "UP"]
+select = ["B", "E", "F", "I", "PT", "RUF", "SIM", "TID", "UP"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["canadian_buildings", "producer", "infra"]

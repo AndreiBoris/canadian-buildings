@@ -40,7 +40,7 @@ def test_generate_count_matches_request(count: int) -> None:
 
 @pytest.mark.parametrize("count", [0, -1, MAX_COUNT + 1])
 def test_generate_rejects_out_of_range_count(count: int) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="count must be between"):
         generate(count=count)
 
 
@@ -69,7 +69,8 @@ def test_record_shape_matches_core_v1_contract() -> None:
     for key in ("grantors", "grantees", "encumbrances"):
         assert isinstance(record[key], list)
     grantors = record["grantors"]
-    assert isinstance(grantors, list) and grantors
+    assert isinstance(grantors, list)
+    assert grantors
     party = grantors[0]
     assert isinstance(party, dict)
     assert set(party) == {"name", "ownership_pct"}

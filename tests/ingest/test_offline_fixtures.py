@@ -601,7 +601,8 @@ def test_property_transactions_fixture_has_core_shape_and_envelope() -> None:
     }
     assert len({record["transaction_id"] for record in records}) == len(records)
     batch_ids = {record["_batch_id"] for record in records}
-    assert len(batch_ids) == 1 and all(batch_ids)
+    assert len(batch_ids) == 1
+    assert all(batch_ids)
 
     for record in records:
         assert set(record) >= CORE_TRANSACTION_FIELDS

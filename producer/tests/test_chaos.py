@@ -77,14 +77,14 @@ def test_transforms_do_not_mutate_input() -> None:
 def test_transforms_validate_index(index: int) -> None:
     records = generate(count=2, seed=5)
     if index < 0 or index >= len(records):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="is out of range"):
             apply(records, "duplicate", index=index)
     else:
         assert len(apply(records, "duplicate", index=index)) == 3
 
 
 def test_empty_input_is_rejected() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="empty record list"):
         duplicate([])
 
 
