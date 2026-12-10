@@ -7,7 +7,8 @@ import duckdb
 
 def select_one() -> int:
     """Return DuckDB's result for an in-memory ``SELECT 1``."""
-    row = duckdb.sql("SELECT 1").fetchone()
+    with duckdb.connect() as connection:
+        row = connection.execute("SELECT 1").fetchone()
     if row is None:
         raise RuntimeError("DuckDB returned no rows for SELECT 1")
     return int(row[0])

@@ -1,4 +1,10 @@
-"""Regression test: the repository Ruff config bans pytest skip APIs."""
+"""Regression test: the repository Ruff config bans pytest skip APIs.
+
+``TID251`` is the only global API-ban mechanism and has no per-file
+exemptions, so the probes cover every first-party directory: a reintroduced
+``per-file-ignores`` entry for ``infra/**``, ``tests/infra/**``, or
+``producer/**`` makes one of these cases pass and fails the test.
+"""
 
 from __future__ import annotations
 
@@ -17,10 +23,17 @@ BANNED = (
         "def test_skip() -> None:\n    pass\n"
     ),
 )
+PROBES = (
+    "tests/_probe.py",
+    "tests/infra/_probe.py",
+    "infra/_probe.py",
+    "producer/_probe.py",
+)
 
 
+@pytest.mark.parametrize("probe", PROBES)
 @pytest.mark.parametrize("source", BANNED, ids=("skip", "mark-skip", "mark-skipif"))
-def test_ruff_rejects_pytest_skip_apis(source: str) -> None:
+def test_ruff_rejects_pytest_skip_apis(probe: str, source: str) -> None:
     ruff = shutil.which("ruff")
     assert ruff is not None, "ruff must be on PATH inside the locked toolchain"
     result = subprocess.run(
@@ -31,7 +44,7 @@ def test_ruff_rejects_pytest_skip_apis(source: str) -> None:
             "--output-format",
             "concise",
             "--stdin-filename",
-            "tests/_probe.py",
+            probe,
             "-",
         ],
         cwd=REPO_ROOT,

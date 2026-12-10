@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -92,6 +92,12 @@ help:
 	  '  make test         Run pytest from /opt/venv' \
 	  '  make test-producer  Run producer tests only (isolated synthetic boundary)' \
 	  '  make sbx-accept   Run the baked-toolchain acceptance checks' \
+	  '' \
+	  'Local environment:' \
+	  '' \
+	  '  make host-venv    Sync the host .venv from uv.lock (uv sync --frozen; host only)' \
+	  '  make infra-env    Generate missing local infra secrets (merge-only; host only by default)' \
+	  '                    Use ENV_FILE=... to override the target, INFRA_ENV_ARGS=--force to rotate' \
 	  '' \
 	  'Dependency lock:' \
 	  '' \
@@ -211,7 +217,7 @@ lint: secrets-config-raw
 	ruff check .
 	ruff format --check .
 	yamllint . .yamllint .yamlfmt
-	yamlfmt -lint . .yamlfmt
+	yamlfmt -lint -gitignore_excludes . .yamlfmt
 	check-jsonschema --builtin-schema vendor.github-workflows \
 	  $$(git ls-files -co --exclude-standard -- '.github/workflows/*.yml' '.github/workflows/*.yaml')
 	check-jsonschema --builtin-schema custom.github-workflows-require-timeout \
@@ -315,6 +321,31 @@ test-producer-raw: stale-guard
 	  exit 1; \
 	fi
 
+# Host .venv workflow. The sandbox has its own immutable /opt/venv, so this
+# target is host-only and fails closed inside sbx.
+host-venv:
+	@if [ -f /etc/opencode/sandbox ]; then \
+	  echo "error: make host-venv is host-only; run it outside the sandbox" >&2; \
+	  exit 1; \
+	fi
+	cd "$(REPO_ROOT)" && uv sync --frozen
+
+# Merge-only local secret generation. The default write path is the shared XDG
+# env file, never a repo-local .env. Pass ENV_FILE to override explicitly.
+ENV_FILE ?=
+INFRA_ENV_ARGS ?=
+infra-env:
+	@if [ -f /etc/opencode/sandbox ] && [ -z "$(strip $(ENV_FILE))" ]; then \
+	  echo "error: default infra-env target is host-only; pass ENV_FILE=/tmp/... inside the sandbox" >&2; \
+	  exit 1; \
+	fi
+	@cd "$(REPO_ROOT)" && if [ -f /etc/opencode/sandbox ]; then \
+	  test -x "$(VENV_PYTHON)" || { echo "error: $(VENV_PYTHON) is missing; run 'make sbx-new'" >&2; exit 1; }; \
+	  "$(VENV_PYTHON)" -m infra.env_gen $(if $(strip $(ENV_FILE)),--env-file "$(ENV_FILE)") $(INFRA_ENV_ARGS); \
+	else \
+	  uv run --frozen python -m infra.env_gen $(if $(strip $(ENV_FILE)),--env-file "$(ENV_FILE)") $(INFRA_ENV_ARGS); \
+	fi
+
 # Lock resolution never runs on the host. The Python-enabled uv image supplies
 # the interpreter that `uv lock` needs; the tmpfs keeps /tmp writable.
 lock: check-docker check-uv-lock-image
@@ -367,7 +398,7 @@ sbx-accept-raw:
 	betterleaks version; \
 	echo "== locked environment =="; \
 	"$(VENV_PYTHON)" --version; \
-	"$(VENV_PYTHON)" -c "import duckdb; assert duckdb.sql('SELECT 1').fetchone() == (1,)"; \
+	"$(VENV_PYTHON)" -c "import duckdb; assert duckdb.execute('SELECT 1').fetchone() == (1,)"; \
 	"$(VENV_PYTHON)" -m pytest --version; \
 	echo "== network =="; \
 	for url in https://pypi.org/simple/ https://github.com https://registry.npmjs.org/; do \

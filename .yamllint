@@ -1,5 +1,12 @@
 extends: default
 
+ignore: |
+  .git/
+  .venv/
+  __pycache__/
+  .pytest_cache/
+  .ruff_cache/
+
 rules:
   line-length:
     max: 120

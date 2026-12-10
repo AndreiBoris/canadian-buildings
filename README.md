@@ -140,16 +140,17 @@ the required credits.
 | `ingestion/config/` | Validated YAML source config: `http_defaults.yaml`, `federal_sources.yaml`, and `cities.yaml`. |
 | `contracts/` | Generated JSON Schemas for ingestion config, `dim_data_sources`, and `property_transactions`. |
 | `producer/` | Isolated synthetic `property_transactions` generator and chaos transforms. Production code must not import it. |
+| `infra/` | Admin-only local infrastructure settings and secret generation. Production code must not import it. |
 | `tests/` | pytest suite, including offline contract, fixture, repo-guard, and documentation tests. |
 | `tests/fixtures/` | Small, plain-text, 100% synthetic fixtures for offline CI. |
 | `docs/` | Architecture, source profiles, sandbox/CI operations, attribution, and workflow docs. |
 | `development/` | Sandbox kit, CI gate, and docs-bot tooling. |
 | `.github/` | Workflows and issue/PR templates. |
 | `.githooks/` | Versioned branch-name and pre-commit hooks. |
-| `Makefile` | Lock, sandbox, quality-gate, contract, and producer targets. |
+| `Makefile` | Lock, host-venv, infra-env, sandbox, quality-gate, contract, and producer targets. |
 | `pyproject.toml`, `uv.lock` | Dependency input and the single resolved lockfile. |
 
-Future `sqlmesh/`, `orchestration/`, `rag_eval/`, and `infra/` directories are
+Future `sqlmesh/`, `orchestration/`, and `rag_eval/` directories are
 intentionally absent until their phases add real content.
 
 ## Where to go next
