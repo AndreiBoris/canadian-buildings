@@ -1,0 +1,106 @@
+name: canadian-buildings-infra
+
+# Shared by the migration and server services so the two cannot drift.
+# Discrete Postgres variables avoid URI-encoding issues with custom passwords.
+x-lakekeeper-db-env: &lakekeeper-db-env
+  LAKEKEEPER__PG_HOST_W: postgres
+  LAKEKEEPER__PG_PORT: "5432"
+  LAKEKEEPER__PG_USER: lakekeeper
+  LAKEKEEPER__PG_PASSWORD: "${LAKEKEEPER_DB_PASSWORD:?run make infra-env}"
+  LAKEKEEPER__PG_DATABASE: catalog_db
+
+services:
+  garage:
+    image: dxflrs/garage:v2.6.0
+    restart: unless-stopped
+    environment:
+      GARAGE_RPC_SECRET: "${GARAGE_RPC_SECRET:?run make infra-env}"
+      GARAGE_ADMIN_TOKEN: "${GARAGE_ADMIN_TOKEN:?run make infra-env}"
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    ports:
+      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:3903:3903"
+    networks:
+      default:
+        aliases:
+          - s3.local
+    healthcheck:
+      # `garage status` uses the RPC secret, not the admin token, and exits 0
+      # before a cluster layout exists. The /health endpoint would return 503.
+      test: ["CMD", "/garage", "-c", "/etc/garage.toml", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_SUPERUSER_PASSWORD:?run make infra-env}"
+      LAKEKEEPER_DB_PASSWORD: "${LAKEKEEPER_DB_PASSWORD:?run make infra-env}"
+      DAGSTER_DB_PASSWORD: "${DAGSTER_DB_PASSWORD:?run make infra-env}"
+      MARQUEZ_DB_PASSWORD: "${MARQUEZ_DB_PASSWORD:?run make infra-env}"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # TCP only starts after the init scripts finish; the socket-only init
+      # server would otherwise report healthy too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  lakekeeper-migrate:
+    image: quay.io/lakekeeper/catalog:v0.15.2
+    command: ["migrate"]
+    restart: "no"
+    environment:
+      !!merge <<: *lakekeeper-db-env
+      LAKEKEEPER__PG_ENCRYPTION_KEY: "${LAKEKEEPER__PG_ENCRYPTION_KEY:?run make infra-env}"
+      RUST_LOG: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  lakekeeper:
+    image: quay.io/lakekeeper/catalog:v0.15.2
+    command: ["serve"]
+    restart: unless-stopped
+    environment:
+      !!merge <<: *lakekeeper-db-env
+      LAKEKEEPER__PG_ENCRYPTION_KEY: "${LAKEKEEPER__PG_ENCRYPTION_KEY:?run make infra-env}"
+      # LOCAL DEV ONLY: replace allowall with OIDC + OpenFGA/Cedar before any
+      # non-loopback or production deployment.
+      LAKEKEEPER__AUTHZ_BACKEND: allowall
+      LAKEKEEPER__LISTEN_PORT: "8181"
+      RUST_LOG: info
+    ports:
+      - "127.0.0.1:8181:8181"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      lakekeeper-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # The image is FROM scratch; use the binary's own HTTP health probe.
+      test: ["CMD", "/home/nonroot/lakekeeper", "healthcheck"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  garage-meta:
+  garage-data:
+  postgres-data:

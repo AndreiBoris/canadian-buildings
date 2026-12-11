@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env check-infra check-infra-env infra-up infra-down infra-reset infra-logs lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -97,7 +97,12 @@ help:
 	  '' \
 	  '  make host-venv    Sync the host .venv from uv.lock (uv sync --frozen; host only)' \
 	  '  make infra-env    Generate missing local infra secrets (merge-only; host only by default)' \
-	  '                    Use ENV_FILE=... to override the target, INFRA_ENV_ARGS=--force to rotate' \
+	  '                    Use ENV_FILE=... to override the target; --force rotates (then infra-reset)' \
+	  '  make infra-up     Start Garage, Postgres 18, and Lakekeeper (host only)' \
+	  '  make infra-down   Stop the stack, keeping named volumes' \
+	  '  make infra-reset  Wipe volumes and recreate the stack (destructive)' \
+	  '  make infra-logs   Follow logs; set SERVICE=... to filter' \
+	  '  See infra/README.md for the local infra runbook and security checklist' \
 	  '' \
 	  'Dependency lock:' \
 	  '' \
@@ -345,6 +350,52 @@ infra-env:
 	else \
 	  uv run --frozen python -m infra.env_gen $(if $(strip $(ENV_FILE)),--env-file "$(ENV_FILE)") $(INFRA_ENV_ARGS); \
 	fi
+
+# Local Compose stack. INFRA_COMPOSE is recursive so the env-file lookup runs
+# when a target executes, not during `make help` or `make verify`. The
+# resolution order mirrors canadian_buildings.env_file.default_env_file():
+# explicit ENV_FILE, then CANADIAN_BUILDINGS_ENV_FILE, then a repo-local .env,
+# then the shared XDG file.
+INFRA_COMPOSE_FILE := $(REPO_ROOT)/infra/docker-compose.yml
+INFRA_ENV_FILE ?= $(or \
+  $(strip $(ENV_FILE)), \
+  $(strip $(CANADIAN_BUILDINGS_ENV_FILE)), \
+  $(strip $(if $(wildcard $(REPO_ROOT)/.env),$(REPO_ROOT)/.env, \
+    $(if $(strip $(XDG_CONFIG_HOME)),$(XDG_CONFIG_HOME),$(HOME)/.config)/canadian-buildings/.env)))
+INFRA_COMPOSE = docker compose --env-file "$(INFRA_ENV_FILE)" -f "$(INFRA_COMPOSE_FILE)"
+
+check-infra:
+	@if [ -f /etc/opencode/sandbox ]; then \
+	  echo "error: infra targets are host-only; run them outside the sandbox" >&2; \
+	  exit 1; \
+	fi
+	@command -v docker >/dev/null 2>&1 || { echo "error: 'docker' not found on PATH" >&2; exit 1; }
+	@docker compose version >/dev/null 2>&1 || { echo "error: 'docker compose' is not available" >&2; exit 1; }
+	@docker info >/dev/null 2>&1 || { echo "error: Docker daemon unavailable" >&2; exit 1; }
+
+check-infra-env:
+	@env_file="$(INFRA_ENV_FILE)"; \
+	if [ -z "$$env_file" ]; then \
+	  echo "error: could not resolve INFRA_ENV_FILE; run 'make infra-env' or set ENV_FILE=..." >&2; \
+	  exit 1; \
+	fi; \
+	test -f "$$env_file" || { \
+	  echo "error: env file $$env_file not found; run 'make infra-env'" >&2; \
+	  exit 1; \
+	}
+
+infra-up: check-infra check-infra-env
+	$(INFRA_COMPOSE) up -d --wait --wait-timeout 180 --remove-orphans
+
+infra-down: check-infra check-infra-env
+	$(INFRA_COMPOSE) down --remove-orphans
+
+infra-reset: check-infra check-infra-env
+	$(INFRA_COMPOSE) down -v --remove-orphans
+	$(INFRA_COMPOSE) up -d --wait --wait-timeout 180 --remove-orphans
+
+infra-logs: check-infra check-infra-env
+	$(INFRA_COMPOSE) logs -f --tail=200 $(SERVICE)
 
 # Lock resolution never runs on the host. The Python-enabled uv image supplies
 # the interpreter that `uv lock` needs; the tmpfs keeps /tmp writable.

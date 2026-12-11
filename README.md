@@ -25,7 +25,7 @@ field; `Repo / Infra` is a cross-cutting work area, not a fourth plane.
 
 | Plane | What it owns | Phase 0 footprint |
 | --- | --- | --- |
-| **Data & Compute Plane** | Where bytes land, transform, and get indexed: open lakehouse storage, ephemeral embedded compute, and vector serving. | Validated source config and synthetic fixtures. Storage, compute, and vector services are not implemented. |
+| **Data & Compute Plane** | Where bytes land, transform, and get indexed: open lakehouse storage, ephemeral embedded compute, and vector serving. | Validated source config and synthetic fixtures; local storage/catalog stack under `infra/`. Compute and vector services are not implemented. |
 | **Control & Contract Plane** | Where changes are gated before production: producer-aware data contracts, AST-aware CI/CD, and virtual data environments. | Pydantic-backed ingestion config, generated JSON Schemas, offline contract tests, and the sandbox quality gate. |
 | **Observability & Governance Spine** | Where runtime state, blast radius, tag-driven privacy, and cost are tracked: OpenLineage, drift monitors, and FinOps telemetry. | The zero-real-PII policy and fixture guards. Lineage, runtime checks, and FinOps are future work. |
 
@@ -48,10 +48,10 @@ milestone:
   `property_transactions` v1 contract;
 - the single `/opt/venv` sandbox toolchain and the CI quality gate.
 
-**Phase 1 — Storage & Catalog Foundation** is next. Phase 1 and later services
-are target design only; they are not implemented and are intentionally not
-scaffolded as empty directories. Milestones are defined in
-[docs/tickets.md](docs/tickets.md).
+**Phase 1 — Storage & Catalog Foundation** is in progress. The local Garage,
+Postgres 18, and Lakekeeper Compose stack is implemented under `infra/`; Garage
+layout/buckets, Lakekeeper warehouse registration, and live smoke tests remain
+in #72–#74. See [infra/README.md](infra/README.md).
 
 ## Quickstart
 
@@ -140,7 +140,7 @@ the required credits.
 | `ingestion/config/` | Validated YAML source config: `http_defaults.yaml`, `federal_sources.yaml`, and `cities.yaml`. |
 | `contracts/` | Generated JSON Schemas for ingestion config, `dim_data_sources`, and `property_transactions`. |
 | `producer/` | Isolated synthetic `property_transactions` generator and chaos transforms. Production code must not import it. |
-| `infra/` | Admin-only local infrastructure settings and secret generation. Production code must not import it. |
+| `infra/` | Admin-only local infrastructure: Compose stack, settings, secret generation, and runbook. Production code must not import it. |
 | `tests/` | pytest suite, including offline contract, fixture, repo-guard, and documentation tests. |
 | `tests/fixtures/` | Small, plain-text, 100% synthetic fixtures for offline CI. |
 | `docs/` | Architecture, source profiles, sandbox/CI operations, attribution, and workflow docs. |
@@ -158,6 +158,7 @@ intentionally absent until their phases add real content.
 - Target architecture and data boundaries: [docs/architecture.md](docs/architecture.md)
 - Phased build plan and cross-phase rules: [docs/roadmap.md](docs/roadmap.md)
 - Sandbox and dependency workflow: [docs/agent_sandbox.md](docs/agent_sandbox.md)
+- Local infrastructure runbook: [infra/README.md](infra/README.md)
 - CI and the quality gate: [docs/ci.md](docs/ci.md)
 - Repository setup and docs-bot fork guide: [docs/setup.md](docs/setup.md)
 - StatCan source profile: [docs/data-sources/statcan.md](docs/data-sources/statcan.md)

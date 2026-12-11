@@ -84,6 +84,7 @@ make sbx-new SBX_RM_FLAGS=--force
 | `make uv-lock-digest` | prints the lock-stage Python-enabled `uv` index digest for review |
 | `make host-venv` | `uv sync --frozen` on the host; creates or refreshes the host `.venv` from `uv.lock` |
 | `make infra-env` | `uv run --frozen python -m infra.env_gen` on the host; `"$VENV_PYTHON" -m infra.env_gen` inside sbx (uv would sync a project `.venv` in the mount); merge-only local infra secrets, written outside the worktree by default |
+| `make infra-up` / `infra-down` / `infra-reset` / `infra-logs` | Host-only Compose lifecycle for Garage, Postgres 18, and Lakekeeper; see `infra/README.md` |
 | `make contracts` | regenerates the committed `contracts/*.schema.json` files from the Pydantic config models (sandbox-aware) |
 | `make sbx` | re-attaches when the hash stamp and sandbox match; otherwise runs `sbx-new` |
 | `make sbx-new` | `sbx-settings` → `sbx-rm` (WAL flush) → stamp → `SBX_KIT_BUILDER=sandbox sbx run --name opencode-worktrees opencode .` |
