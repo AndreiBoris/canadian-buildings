@@ -143,6 +143,11 @@ repo-local `.env` implicitly. Writing into a worktree requires an explicit
 `make infra-env ENV_FILE=.env` (or `--env-file .env`) and will make
 `make secrets` fail until the file is removed or moved.
 
+Infra secret rotation is not all-or-nothing: Postgres role passwords and Garage
+tokens can be rotated in place, but `LAKEKEEPER__PG_ENCRYPTION_KEY` must stay
+stable once warehouse credentials exist. See
+[`infra/README.md`](../../infra/README.md#secret-rotation).
+
 ## Validation and redaction
 
 - `--validation` stays off in the sandbox, hooks, and CI. It would send

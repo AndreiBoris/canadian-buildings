@@ -97,11 +97,12 @@ help:
 	  '' \
 	  '  make host-venv    Sync the host .venv from uv.lock (uv sync --frozen; host only)' \
 	  '  make infra-env    Generate missing local infra secrets (merge-only; host only by default)' \
-	  '                    Use ENV_FILE=... to override the target, INFRA_ENV_ARGS=--force to rotate' \
+	  '                    Use ENV_FILE=... to override the target; --force rotates (then infra-reset)' \
 	  '  make infra-up     Start Garage, Postgres 18, and Lakekeeper (host only)' \
 	  '  make infra-down   Stop the stack, keeping named volumes' \
-	  '  make infra-reset  Wipe volumes and recreate the stack' \
+	  '  make infra-reset  Wipe volumes and recreate the stack (destructive)' \
 	  '  make infra-logs   Follow logs; set SERVICE=... to filter' \
+	  '  See infra/README.md for the local infra runbook and security checklist' \
 	  '' \
 	  'Dependency lock:' \
 	  '' \

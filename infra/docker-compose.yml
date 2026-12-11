@@ -80,6 +80,8 @@ services:
     environment:
       !!merge <<: *lakekeeper-db-env
       LAKEKEEPER__PG_ENCRYPTION_KEY: "${LAKEKEEPER__PG_ENCRYPTION_KEY:?run make infra-env}"
+      # LOCAL DEV ONLY: replace allowall with OIDC + OpenFGA/Cedar before any
+      # non-loopback or production deployment.
       LAKEKEEPER__AUTHZ_BACKEND: allowall
       LAKEKEEPER__LISTEN_PORT: "8181"
       RUST_LOG: info
