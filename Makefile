@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env check-infra check-infra-env infra-up infra-down infra-reset infra-logs infra-bootstrap-garage lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env check-infra check-infra-env infra-up infra-down infra-reset infra-logs infra-bootstrap infra-bootstrap-garage infra-bootstrap-lakekeeper lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -103,6 +103,9 @@ help:
 	  '  make infra-reset  Wipe volumes and recreate the stack (destructive)' \
 	  '  make infra-logs   Follow logs; set SERVICE=... to filter' \
 	  '  make infra-bootstrap-garage  Assign layout, create buckets/keys, set landing TTL' \
+	  '  make infra-bootstrap-lakekeeper  Bootstrap Lakekeeper and register the warehouse catalog' \
+	  '                    Set LAKEKEEPER_BOOTSTRAP_ARGS=--sync-credential to rotate the stored key' \
+	  '  make infra-bootstrap  Run the Garage and Lakekeeper bootstraps in order (does not start the stack)' \
 	  '  See infra/README.md for the local infra runbook and security checklist' \
 	  '' \
 	  'Dependency lock:' \
@@ -405,6 +408,20 @@ infra-logs: check-infra check-infra-env
 # Host-only; reads the same shared env file as Compose.
 infra-bootstrap-garage: check-infra check-infra-env
 	@cd "$(REPO_ROOT)" && uv run --frozen python -m infra.bootstrap_garage --env-file "$(INFRA_ENV_FILE)"
+
+# Optional Lakekeeper CLI arguments, e.g.
+#   make infra-bootstrap-lakekeeper LAKEKEEPER_BOOTSTRAP_ARGS=--sync-credential
+LAKEKEEPER_BOOTSTRAP_ARGS ?=
+
+# Idempotent Lakekeeper bootstrap and warehouse catalog registration.
+# Host-only; reads the same shared env file as Compose.
+infra-bootstrap-lakekeeper: check-infra check-infra-env
+	@cd "$(REPO_ROOT)" && uv run --frozen python -m infra.bootstrap_lakekeeper --env-file "$(INFRA_ENV_FILE)" $(LAKEKEEPER_BOOTSTRAP_ARGS)
+
+# Run both bootstraps in order. This deliberately does not start Compose.
+infra-bootstrap: check-infra check-infra-env
+	@cd "$(REPO_ROOT)" && $(MAKE) --no-print-directory infra-bootstrap-garage
+	@cd "$(REPO_ROOT)" && $(MAKE) --no-print-directory infra-bootstrap-lakekeeper
 
 # Lock resolution never runs on the host. The Python-enabled uv image supplies
 # the interpreter that `uv lock` needs; the tmpfs keeps /tmp writable.
