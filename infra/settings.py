@@ -84,6 +84,32 @@ class GarageAdminSettings(SettingsModel):
     token: NonEmptySecret
     rpc_secret: Hex64Secret
 
+    @classmethod
+    def from_env(
+        cls,
+        environ: Mapping[str, str] | None = None,
+        *,
+        env_file: str | Path | None = None,
+    ) -> Self:
+        """Load Garage admin settings through ``resolve_environ``.
+
+        Explicit ``environ`` wins over ``env_file``, which fills its gaps;
+        otherwise ``os.environ`` wins over the resolved env-file hierarchy.
+        Blank ``GARAGE_ADMIN_URL`` falls back to the local endpoint; both
+        secrets are required. Inside sbx, implicit loading supplies
+        deterministic dummy credentials.
+        """
+        env = resolve_environ(
+            environ,
+            env_file=env_file,
+            sandbox_defaults=SANDBOX_DEFAULTS,
+        )
+        return cls(
+            url=_env_value(env, ENV_GARAGE_ADMIN_URL, GARAGE_ADMIN_URL_DEFAULT),
+            token=env.get(ENV_GARAGE_ADMIN_TOKEN, "").strip(),
+            rpc_secret=env.get(ENV_GARAGE_RPC_SECRET, "").strip(),
+        )
+
 
 class PostgresAdminSettings(SettingsModel):
     """Postgres superuser and per-service role passwords."""
