@@ -23,6 +23,7 @@ from infra.settings import (
     ENV_POSTGRES_SUPERUSER,
     GARAGE_ADMIN_URL_DEFAULT,
     AdminSettings,
+    GarageAdminSettings,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -116,3 +117,37 @@ def test_admin_settings_are_frozen() -> None:
     settings = AdminSettings.from_env(environ=_env())
     with pytest.raises(ValidationError):
         settings.garage.url = "http://127.0.0.1:9999"  # type: ignore[misc]
+
+
+def test_garage_admin_settings_from_env() -> None:
+    settings = GarageAdminSettings.from_env(environ=_env())
+    assert settings.url == GARAGE_ADMIN_URL_DEFAULT
+    assert HEX64_RE.fullmatch(settings.rpc_secret.get_secret_value())
+
+
+@pytest.mark.parametrize("name", [ENV_GARAGE_ADMIN_TOKEN, ENV_GARAGE_RPC_SECRET])
+def test_garage_admin_settings_requires_each_secret(name: str) -> None:
+    env = _env()
+    env.pop(name)
+    with pytest.raises(ValidationError):
+        GarageAdminSettings.from_env(environ=env)
+
+
+def test_garage_admin_settings_reads_explicit_env_file(tmp_path: Path) -> None:
+    env_file = tmp_path / "infra.env"
+    env_file.write_text(
+        "\n".join(
+            [
+                f"{ENV_GARAGE_ADMIN_URL}={GARAGE_ADMIN_URL_DEFAULT}",
+                f"{ENV_GARAGE_ADMIN_TOKEN}={_secret()}",
+                f"{ENV_GARAGE_RPC_SECRET}={_secret()}",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    settings = GarageAdminSettings.from_env(environ={}, env_file=env_file)
+
+    assert settings.url == GARAGE_ADMIN_URL_DEFAULT
+    assert HEX64_RE.fullmatch(settings.rpc_secret.get_secret_value())

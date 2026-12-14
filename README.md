@@ -50,8 +50,9 @@ milestone:
 
 **Phase 1 — Storage & Catalog Foundation** is in progress. The local Garage,
 Postgres 18, and Lakekeeper Compose stack is implemented under `infra/`; Garage
-layout/buckets, Lakekeeper warehouse registration, and live smoke tests remain
-in #72–#74. See [infra/README.md](infra/README.md).
+layout, buckets, scoped S3 keys, and the `landing` TTL are bootstrapped with
+`make infra-bootstrap-garage`. Lakekeeper warehouse registration and live smoke
+tests remain in #73–#74. See [infra/README.md](infra/README.md).
 
 ## Quickstart
 

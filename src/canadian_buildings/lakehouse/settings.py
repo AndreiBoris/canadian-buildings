@@ -74,7 +74,8 @@ NonEmptySecret = Annotated[SecretStr, AfterValidator(_non_empty_secret)]
 AccessKeyId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-def _validate_s3_endpoint(value: str) -> str:
+def validate_s3_endpoint(value: str) -> str:
+    """Return a normalized local S3 endpoint or raise ``ValueError``."""
     value = value.strip()
     parsed = urlparse(value)
     if parsed.scheme != "http" or parsed.hostname not in _LOCAL_S3_HOSTS:
@@ -123,7 +124,7 @@ def _validate_catalog_uri(value: str) -> str:
     return value.rstrip("/")
 
 
-S3Endpoint = Annotated[str, AfterValidator(_validate_s3_endpoint)]
+S3Endpoint = Annotated[str, AfterValidator(validate_s3_endpoint)]
 S3Region = Annotated[str, AfterValidator(_validate_s3_region)]
 CatalogUri = Annotated[str, AfterValidator(_validate_catalog_uri)]
 

@@ -12,6 +12,7 @@ from .settings import (
     CatalogSettings,
     LakehouseSettings,
     ScopedKey,
+    validate_s3_endpoint,
 )
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "CatalogSettings",
     "LakehouseSettings",
     "ScopedKey",
+    "validate_s3_endpoint",
 ]

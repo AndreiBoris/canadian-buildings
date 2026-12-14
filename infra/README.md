@@ -11,19 +11,21 @@ production deployment template.
 
 | Service | Host port | Notes |
 | --- | --- | --- |
-| Garage S3 | `3900` | Local object store; bucket and key bootstrap is #72. |
+| Garage S3 | `3900` | Local object store; bootstrap with `make infra-bootstrap-garage`. |
 | Garage admin | `3903` | Requires `GARAGE_ADMIN_TOKEN`; not for general use. |
 | Postgres 18 | `5432` | Shared metadata DB with per-service owner roles. |
 | Lakekeeper | `8181` | Iceberg REST catalog; local `allowall` auth. |
 | Lakekeeper migrate | none | One-shot; exits after migrations. |
 
 All host ports are bound to `127.0.0.1`. The `s3.local` name is a Compose
-network alias; add `127.0.0.1 s3.local` to `/etc/hosts` for host-side access.
+network alias; add `127.0.0.1 s3.local` to `/etc/hosts` for host-side S3 access.
+The bootstrap itself uses the loopback endpoint, so it does not require that
+entry.
 
 ## Prerequisites
 
 - Docker with Compose v2.
-- `127.0.0.1 s3.local` in `/etc/hosts`.
+- `127.0.0.1 s3.local` in `/etc/hosts` for host-side S3 clients.
 - A shared env file. `make infra-env` creates or fills it; it is not a
   repo-local `.env` by default.
 - Infra targets are host-only; run them outside the sbx sandbox.
@@ -33,26 +35,60 @@ network alias; add `127.0.0.1 s3.local` to `/etc/hosts` for host-side access.
 ```bash
 make infra-env
 make infra-up
+make infra-bootstrap-garage
 ```
 
-Expected: Garage, Postgres, and Lakekeeper become healthy. The
-`lakekeeper-migrate` container exits 0 after applying migrations.
+Expected: Garage, Postgres, and Lakekeeper become healthy; the
+`lakekeeper-migrate` container exits 0 after applying migrations; the bootstrap
+assigns the single-node layout, creates `landing`, `warehouse`, and `serving`,
+imports the three scoped runtime keys, and installs the 30-day `landing` TTL.
+The bootstrap is safe to rerun and becomes a no-op once converged.
 
 ## Verify
 
 ```bash
 curl -sf http://127.0.0.1:8181/health
+make infra-bootstrap-garage
 make infra-logs SERVICE=postgres
 ```
 
-Use `make infra-logs SERVICE=garage` or `SERVICE=lakekeeper` for the others.
-For a direct Compose command, resolve the same env file used by the Makefile:
+The bootstrap summary reports whether the layout was applied and whether the
+lifecycle state changed. It prints no secrets. Use
+`make infra-logs SERVICE=garage` or `SERVICE=lakekeeper` for the others.
+
+For a direct Compose command, resolve the same shared env file used by the
+Makefile:
 
 ```bash
-ENV_FILE="${CANADIAN_BUILDINGS_ENV_FILE:-$PWD/.env}"
-[ -f "$ENV_FILE" ] || ENV_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/canadian-buildings/.env"
+ENV_FILE="${CANADIAN_BUILDINGS_ENV_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/canadian-buildings/.env}"
 docker compose --env-file "$ENV_FILE" -f infra/docker-compose.yml ps
 ```
+
+To inspect Garage directly, load the shared env file in a subshell and use the
+Admin API:
+
+```bash
+(
+  set -a
+  . "$ENV_FILE"
+  set +a
+  curl -sf -H "Authorization: Bearer $GARAGE_ADMIN_TOKEN" \
+    http://127.0.0.1:3903/v2/GetClusterHealth
+  curl -sf -H "Authorization: Bearer $GARAGE_ADMIN_TOKEN" \
+    "http://127.0.0.1:3903/v2/GetBucketInfo?globalAlias=landing"
+  curl -sf -H "Authorization: Bearer $GARAGE_ADMIN_TOKEN" \
+    http://127.0.0.1:3903/v2/ListKeys
+)
+```
+
+Expected: `GetClusterHealth` reports `healthy` with partition quorum;
+`landing` has one 30-day expiration rule and `warehouse`/`serving` have none;
+`ListKeys` contains exactly the three runtime keys and no `bootstrap_lifecycle`.
+
+`make infra-*` targets ignore exported copies of the managed Compose secrets,
+so the shared env file is authoritative. Direct `docker compose` commands still
+give exported shell values precedence; use the same file explicitly or unset
+stale exports first.
 
 ## Stop, reset, and rerun
 
@@ -74,6 +110,7 @@ volume or repository files.
 | `make infra-down` | Converges to stopped containers; volumes are preserved. |
 | `make infra-reset` | Converges to a fresh stack; **all local volumes are removed**. |
 | `make infra-logs` | Read-only log follow. |
+| `make infra-bootstrap-garage` | Converges layout, buckets, scoped keys, and lifecycle; safe to rerun and becomes a zero-mutation no-op. |
 
 ## Secret rotation
 
@@ -95,15 +132,23 @@ in-place rotation after #73.
   Zero means changing the key is safe. Non-zero means keep the key stable or
   re-supply each warehouse credential through the management API; otherwise the
   old ciphertext is unreadable.
-- S3 access-key rotation belongs to #72's Garage bootstrap, not this local
-  rotation path.
+- S3 runtime keys rotate through `make infra-bootstrap-garage`. If a key ID
+  exists with a different secret, the bootstrap fails with two options:
+  replace only that key pair in the env file and rerun, or do a full local
+  rotation with `make infra-env INFRA_ENV_ARGS=--force && make infra-reset &&
+  make infra-bootstrap-garage`. The bootstrap imports and
+  verifies new keys before pruning old same-named keys; Garage cannot re-import
+  a deleted key ID. Restart consumers after rotation.
+- `make infra-env INFRA_ENV_ARGS=--force` rotates every managed secret,
+  including the Postgres role passwords. Postgres only applies those passwords
+  when initializing an empty volume, so an existing stack needs
+  `make infra-reset` (destroys local state) or an in-place `ALTER ROLE`.
 
 `make infra-reset` is only required for a full reset, or when rotating the
 Lakekeeper encryption key without re-supplying credentials.
 
 ## Current boundaries
 
-- #72 — Garage layout, S3 keys, buckets, and lifecycle rules.
 - #73 — Lakekeeper bootstrap and `warehouse` registration.
 - #74 — consumer that relies on Postgres database isolation.
 - #75 — broader documentation, including SeaweedFS portability notes.
@@ -121,5 +166,7 @@ Before any shared or production deployment:
 - [ ] Keep secrets in the shared env file; never commit a repo-local `.env`.
 - [ ] Rotate Postgres passwords and Garage tokens in place; keep the Lakekeeper
   encryption key stable once warehouse credentials exist.
+- [ ] Confirm no `bootstrap_lifecycle` key remains after a bootstrap run; the
+  key is ephemeral and exists only while lifecycle state is being changed.
 - [ ] Before non-local use, terminate TLS, use a secrets manager, and audit
   Lakekeeper warehouse and S3 credentials.

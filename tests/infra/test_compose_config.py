@@ -57,7 +57,7 @@ SHARED_LAKEKEEPER_ENV: Final = (
     "LAKEKEEPER__PG_DATABASE",
     "LAKEKEEPER__PG_ENCRYPTION_KEY",
 )
-ENV_VAR_RE: Final = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)")
+ENV_VAR_RE: Final = re.compile(r"(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)")
 
 
 def _compose() -> dict[str, Any]:
@@ -213,8 +213,36 @@ def test_catalog_db_extensions_are_precreated() -> None:
 
 def test_makefile_exposes_infra_targets() -> None:
     makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
-    for target in ("infra-up", "infra-down", "infra-reset", "infra-logs"):
+    for target in (
+        "infra-up",
+        "infra-down",
+        "infra-reset",
+        "infra-logs",
+        "infra-bootstrap-garage",
+    ):
         assert re.search(rf"^{re.escape(target)}:", makefile, re.MULTILINE)
+
+
+def test_infra_env_file_uses_shared_write_path() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    block = re.search(
+        r"^INFRA_ENV_FILE \?=.*?(?=^INFRA_COMPOSE =)",
+        makefile,
+        re.MULTILINE | re.DOTALL,
+    )
+    assert block is not None
+    text = block.group(0)
+    assert "CANADIAN_BUILDINGS_ENV_FILE" in text
+    assert "XDG_CONFIG_HOME" in text
+    assert "REPO_ROOT)/.env" not in text
+
+
+def test_infra_bootstrap_garage_uses_shared_env_file() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    assert (
+        "uv run --frozen python -m infra.bootstrap_garage --env-file "
+        '"$(INFRA_ENV_FILE)"' in makefile
+    )
 
 
 def test_infra_compose_is_recursive_and_guards_empty_env_file() -> None:
@@ -222,6 +250,30 @@ def test_infra_compose_is_recursive_and_guards_empty_env_file() -> None:
     assert re.search(r"^INFRA_COMPOSE =", makefile, re.MULTILINE)
     assert not re.search(r"^INFRA_COMPOSE :=", makefile, re.MULTILINE)
     assert "could not resolve INFRA_ENV_FILE" in makefile
+
+
+def _infra_env_keys(makefile: str) -> set[str]:
+    match = re.search(r"^INFRA_ENV_KEYS := (.+)$", makefile, re.MULTILINE)
+    assert match is not None
+    return set(match.group(1).split())
+
+
+def test_env_var_regex_extracts_parameter_expansions() -> None:
+    text = "${A} ${B:?missing} ${C:-default} $${D} $${E:?missing}"
+    assert ENV_VAR_RE.findall(text) == ["A", "B", "C"]
+
+
+def test_infra_env_keys_cover_compose_refs() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    refs = set(ENV_VAR_RE.findall(COMPOSE_PATH.read_text(encoding="utf-8")))
+    assert _infra_env_keys(makefile) == refs
+
+
+def test_infra_compose_unsets_managed_secrets() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    assert _infra_env_keys(makefile)
+    assert "INFRA_COMPOSE = env " in makefile
+    assert "$(foreach key,$(INFRA_ENV_KEYS),-u $(key))" in makefile
 
 
 def test_compose_env_vars_are_declared_in_env_example() -> None:
