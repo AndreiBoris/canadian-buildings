@@ -1,0 +1,107 @@
+name: Infra CI
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - "src/canadian_buildings/lakehouse/**"
+      - "src/canadian_buildings/env_file.py"
+      - "ingestion/config/**"
+      - "tests/infra/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "Makefile"
+      - ".github/workflows/infra-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - "src/canadian_buildings/lakehouse/**"
+      - "src/canadian_buildings/env_file.py"
+      - "ingestion/config/**"
+      - "tests/infra/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "Makefile"
+      - ".github/workflows/infra-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  infra-ci:
+    name: infra-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: true
+
+      - name: Create host virtualenv
+        run: make host-venv
+
+      - name: Map s3.local to loopback
+        run: |
+          set -euo pipefail
+          if ! grep -Eq '^[[:space:]]*127\.0\.0\.1[[:space:]]+s3\.local([[:space:]]|$)' /etc/hosts; then
+            echo "127.0.0.1 s3.local" | sudo tee -a /etc/hosts
+          fi
+          getent hosts s3.local
+
+      - name: Set authoritative env file
+        run: echo "CANADIAN_BUILDINGS_ENV_FILE=$RUNNER_TEMP/infra.env" >> "$GITHUB_ENV"
+
+      - name: Generate infra env
+        run: make infra-env
+
+      - name: Start infra
+        run: make infra-up
+
+      - name: Bootstrap infra
+        run: make infra-bootstrap
+
+      - name: Verify infra
+        run: make verify-infra
+
+      - name: Dump infra logs
+        if: failure()
+        run: |
+          set -euo pipefail
+          if [ -n "${CANADIAN_BUILDINGS_ENV_FILE:-}" ] && [ -f "$CANADIAN_BUILDINGS_ENV_FILE" ]; then
+            mkdir -p "$RUNNER_TEMP/infra-logs"
+            compose=(docker compose -f infra/docker-compose.yml --env-file "$CANADIAN_BUILDINGS_ENV_FILE")
+            "${compose[@]}" ps --all > "$RUNNER_TEMP/infra-logs/ps.txt" 2>&1 || true
+            "${compose[@]}" logs --no-color --tail=300 > "$RUNNER_TEMP/infra-logs/logs.txt" 2>&1 || true
+          else
+            echo "env file not found; skipping infra log dump"
+          fi
+
+      - name: Upload infra logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: infra-ci-logs
+          path: ${{ runner.temp }}/infra-logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Tear down infra
+        if: always()
+        continue-on-error: true
+        run: |-
+          set -euo pipefail
+          if [ -n "${CANADIAN_BUILDINGS_ENV_FILE:-}" ] && [ -f "$CANADIAN_BUILDINGS_ENV_FILE" ]; then
+            make infra-down
+          else
+            echo "env file not found; skipping infra teardown"
+          fi

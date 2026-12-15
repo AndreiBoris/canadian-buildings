@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env check-infra check-infra-env infra-up infra-down infra-reset infra-logs infra-bootstrap infra-bootstrap-garage infra-bootstrap-lakekeeper lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env check-infra check-infra-env infra-up infra-down infra-reset infra-logs infra-bootstrap infra-bootstrap-garage infra-bootstrap-lakekeeper verify-infra lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -106,6 +106,7 @@ help:
 	  '  make infra-bootstrap-lakekeeper  Bootstrap Lakekeeper and register the warehouse catalog' \
 	  '                    Set LAKEKEEPER_BOOTSTRAP_ARGS=--sync-credential to rotate the stored key' \
 	  '  make infra-bootstrap  Run the Garage and Lakekeeper bootstraps in order (does not start the stack)' \
+	  '  make verify-infra Run live @pytest.mark.infra tests against the local stack (host only)' \
 	  '  See infra/README.md for the local infra runbook and security checklist' \
 	  '' \
 	  'Dependency lock:' \
@@ -369,6 +370,11 @@ INFRA_ENV_FILE ?= $(or \
 # Compose gives exported shell values precedence over --env-file. Unset these
 # for infra targets so the shared env file is authoritative.
 INFRA_ENV_KEYS := GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN POSTGRES_SUPERUSER_PASSWORD LAKEKEEPER_DB_PASSWORD DAGSTER_DB_PASSWORD MARQUEZ_DB_PASSWORD LAKEKEEPER__PG_ENCRYPTION_KEY
+# The live verification suite loads the env file directly, so it must also
+# ignore the admin URL and every runtime key that a stale shell could export.
+INFRA_ADMIN_ENV_KEYS := GARAGE_ADMIN_URL GARAGE_ADMIN_TOKEN GARAGE_RPC_SECRET POSTGRES_SUPERUSER_PASSWORD LAKEKEEPER_DB_PASSWORD DAGSTER_DB_PASSWORD MARQUEZ_DB_PASSWORD LAKEKEEPER__PG_ENCRYPTION_KEY
+INFRA_RUNTIME_ENV_KEYS := LAKEHOUSE_S3_ENDPOINT LAKEHOUSE_S3_REGION LAKEHOUSE_CATALOG_URI LAKEHOUSE_CATALOG_WAREHOUSE LANDING_RW_ACCESS_KEY_ID LANDING_RW_SECRET_ACCESS_KEY WAREHOUSE_RW_ACCESS_KEY_ID WAREHOUSE_RW_SECRET_ACCESS_KEY SERVING_RW_ACCESS_KEY_ID SERVING_RW_SECRET_ACCESS_KEY
+INFRA_VERIFY_ENV_KEYS := $(INFRA_ADMIN_ENV_KEYS) $(INFRA_RUNTIME_ENV_KEYS)
 INFRA_COMPOSE = env $(foreach key,$(INFRA_ENV_KEYS),-u $(key)) docker compose --env-file "$(INFRA_ENV_FILE)" -f "$(INFRA_COMPOSE_FILE)"
 
 check-infra:
@@ -422,6 +428,14 @@ infra-bootstrap-lakekeeper: check-infra check-infra-env
 infra-bootstrap: check-infra check-infra-env
 	@cd "$(REPO_ROOT)" && $(MAKE) --no-print-directory infra-bootstrap-garage
 	@cd "$(REPO_ROOT)" && $(MAKE) --no-print-directory infra-bootstrap-lakekeeper
+
+# Live Phase 1 contract. Host-only because it needs the Compose stack, the
+# shared env file, and 127.0.0.1 s3.local in /etc/hosts. Ambient exports are
+# unset so the env file, not the caller's shell, supplies every credential.
+verify-infra: check-infra check-infra-env
+	@cd "$(REPO_ROOT)" && env $(foreach key,$(INFRA_VERIFY_ENV_KEYS),-u $(key)) \
+	  CANADIAN_BUILDINGS_ENV_FILE="$(INFRA_ENV_FILE)" \
+	  uv run --frozen pytest -m infra
 
 # Lock resolution never runs on the host. The Python-enabled uv image supplies
 # the interpreter that `uv lock` needs; the tmpfs keeps /tmp writable.
