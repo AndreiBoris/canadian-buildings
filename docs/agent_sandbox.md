@@ -4,6 +4,11 @@ doc_authority: fact
 
 # Agent Sandbox using Docker Sandboxes (sbx)
 
+> **Temporary harness:** `sbx` is a development-only environment slated for
+> extraction into a separate repository. Do not expand it to run runtime
+> infrastructure. Garage, Postgres, and Lakekeeper run from the host `.venv`
+> through the targets documented in [`infra/README.md`](../infra/README.md).
+
 ## Main Usage
 
 Once set up, run the sandbox from anywhere in the repo — any worktree or
@@ -88,6 +93,7 @@ make sbx-new SBX_RM_FLAGS=--force
 | `make infra-bootstrap-garage` | Host-only `uv run --frozen python -m infra.bootstrap_garage --env-file "$(INFRA_ENV_FILE)"`; idempotent Garage layout, buckets, scoped keys, and `landing` TTL |
 | `make infra-bootstrap-lakekeeper` | Host-only `uv run --frozen python -m infra.bootstrap_lakekeeper --env-file "$(INFRA_ENV_FILE)"`; idempotent Lakekeeper bootstrap and `warehouse` catalog registration; `LAKEKEEPER_BOOTSTRAP_ARGS=--sync-credential` rotates the stored key |
 | `make infra-bootstrap` | Host-only; runs `infra-bootstrap-garage` then `infra-bootstrap-lakekeeper` in order without starting Compose |
+| `make verify-infra` | Host-only; runs the live `@pytest.mark.infra` suite against the local Compose stack and shared env file |
 | `make contracts` | regenerates the committed `contracts/*.schema.json` files from the Pydantic config models (sandbox-aware) |
 | `make sbx` | re-attaches when the hash stamp and sandbox match; otherwise runs `sbx-new` |
 | `make sbx-new` | `sbx-settings` → `sbx-rm` (WAL flush) → stamp → `SBX_KIT_BUILDER=sandbox sbx run --name opencode-worktrees opencode .` |
@@ -349,7 +355,8 @@ pinned tags; compare the output with the values in the Dockerfile/Makefile.
   covers the OpenRouter sentinel today and can cover HTTPS APIs such as
   Lakekeeper later. It cannot transparently sign Garage S3 requests or
   authenticate Postgres/TCP. Live infra integration runs from the host `.venv`
-  or the future `make verify-infra` path, not inside the agent sandbox.
+  through `make verify-infra`, not inside the agent sandbox. See
+  [`infra/README.md`](../infra/README.md) for the host workflow.
 
 ## Setup Guide
 

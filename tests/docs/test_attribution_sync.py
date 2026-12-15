@@ -13,6 +13,10 @@ from canadian_buildings.config import load_ingestion_config, project_dim_data_so
 REPO_ROOT = Path(__file__).resolve().parents[2]
 README = REPO_ROOT / "README.md"
 ATTRIBUTION_DOC = REPO_ROOT / "docs" / "attribution.md"
+INFRA_README = REPO_ROOT / "infra" / "README.md"
+ARCHITECTURE_DOC = REPO_ROOT / "docs" / "architecture.md"
+AGENT_SANDBOX_DOC = REPO_ROOT / "docs" / "agent_sandbox.md"
+ROADMAP_DOC = REPO_ROOT / "docs" / "roadmap.md"
 
 FENCED_CODE_RE = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
@@ -68,6 +72,11 @@ def test_attribution_doc_declares_intent_authority() -> None:
     assert text.startswith("---\ndoc_authority: intent\n---\n")
 
 
+def test_infra_readme_declares_fact_authority() -> None:
+    text = INFRA_README.read_text(encoding="utf-8")
+    assert text.startswith("---\ndoc_authority: fact\n---\n")
+
+
 def test_every_projected_source_is_attributed() -> None:
     document = ATTRIBUTION_DOC.read_text(encoding="utf-8")
     source_ids, sections = _source_sections(document)
@@ -101,8 +110,22 @@ def test_source_sections_stop_at_section_boundaries() -> None:
 
 @pytest.mark.parametrize(
     "document_path",
-    [README, ATTRIBUTION_DOC],
-    ids=["readme", "attribution"],
+    [
+        README,
+        ATTRIBUTION_DOC,
+        INFRA_README,
+        ARCHITECTURE_DOC,
+        AGENT_SANDBOX_DOC,
+        ROADMAP_DOC,
+    ],
+    ids=[
+        "readme",
+        "attribution",
+        "infra-readme",
+        "architecture",
+        "agent-sandbox",
+        "roadmap",
+    ],
 )
 def test_relative_links_resolve(document_path: Path) -> None:
     document = _strip_code(document_path.read_text(encoding="utf-8"))

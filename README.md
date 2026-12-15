@@ -23,9 +23,9 @@ The target system is organized as three intersecting planes rather than a
 left-to-right pipeline. The same split is used by the project board's **Plane**
 field; `Repo / Infra` is a cross-cutting work area, not a fourth plane.
 
-| Plane | What it owns | Phase 0 footprint |
+| Plane | What it owns | Current footprint (Phase 0–1) |
 | --- | --- | --- |
-| **Data & Compute Plane** | Where bytes land, transform, and get indexed: open lakehouse storage, ephemeral embedded compute, and vector serving. | Validated source config and synthetic fixtures; local storage/catalog stack under `infra/`. Compute and vector services are not implemented. |
+| **Data & Compute Plane** | Where bytes land, transform, and get indexed: open lakehouse storage, ephemeral embedded compute, and vector serving. | Validated source config and synthetic fixtures; the local Garage, Postgres 18, and Lakekeeper stack under `infra/`; runtime lakehouse clients under `src/canadian_buildings/lakehouse/`; offline and live verification. Compute and vector services are not implemented. |
 | **Control & Contract Plane** | Where changes are gated before production: producer-aware data contracts, AST-aware CI/CD, and virtual data environments. | Pydantic-backed ingestion config, generated JSON Schemas, offline contract tests, and the sandbox quality gate. |
 | **Observability & Governance Spine** | Where runtime state, blast radius, tag-driven privacy, and cost are tracked: OpenLineage, drift monitors, and FinOps telemetry. | The zero-real-PII policy and fixture guards. Lineage, runtime checks, and FinOps are future work. |
 
@@ -34,8 +34,7 @@ The full target diagram, entity sketch, and schema boundaries live in
 
 ## Current phase status
 
-**Phase 0 — Repo Hygiene, City Discovery & Dev Bootstrap** is the latest achieved
-milestone:
+**Phase 0 — Repo Hygiene, City Discovery & Dev Bootstrap** is complete:
 
 - repository hygiene: `.gitignore` data rules, `.env.example`, secret scanning,
   branch-name hooks, and ticket/PR templates;
@@ -46,15 +45,17 @@ milestone:
 - 100% synthetic offline fixtures and strict `USE_FIXTURES` handling;
 - the isolated `producer/` synthetic transaction generator and the
   `property_transactions` v1 contract;
-- the single `/opt/venv` sandbox toolchain and the CI quality gate.
+- the `/opt/venv` sandbox toolchain and the CI quality gate.
 
-**Phase 1 — Storage & Catalog Foundation** is in progress. The local Garage,
+**Phase 1 — Storage & Catalog Foundation** is complete. The local Garage,
 Postgres 18, and Lakekeeper Compose stack is implemented under `infra/`; Garage
 layout, buckets, scoped S3 keys, and the `landing` TTL are bootstrapped with
 `make infra-bootstrap-garage`. Lakekeeper server initialization and the
 `warehouse` catalog registration are handled by `make infra-bootstrap-lakekeeper`
-(or `make infra-bootstrap` for both, in order). Live PyIceberg/DuckDB smoke
-tests remain in #74. See [infra/README.md](infra/README.md).
+(or `make infra-bootstrap` for both, in order). Runtime lakehouse clients and
+live PyIceberg/DuckDB verification are implemented under
+`src/canadian_buildings/lakehouse/` and `tests/infra/live/`. See
+[infra/README.md](infra/README.md) and [docs/roadmap.md](docs/roadmap.md).
 
 ## Quickstart
 
@@ -74,17 +75,31 @@ After the first build, `make sbx` re-attaches to the existing sandbox. Running
 sandbox is missing. The full sandbox workflow, rebuild rules, and Make targets
 are in [docs/agent_sandbox.md](docs/agent_sandbox.md).
 
-## One Python environment, one lockfile
+For the local infrastructure stack, run `make host-venv` on the host and follow
+[infra/README.md](infra/README.md). `make verify-infra` is host-only and must not
+run inside `sbx`.
+
+## One lockfile, two environments
 
 `pyproject.toml` is the dependency input. `make lock` resolves it into
-`uv.lock` on the host in a pinned, unprivileged `uv` container. `make sbx-new`
-builds the sandbox image and installs the locked dependency set into `/opt/venv`;
-tests, type checks, and tools run from that single environment.
+`uv.lock` on the host in a pinned, unprivileged `uv` container. Both
+environments install from that one lockfile:
+
+- **Host `.venv`** — `make host-venv` runs `uv sync --frozen` on the host. Use
+  it for `infra/` bootstraps, `make verify-infra`, and future runtime services.
+- **Sandbox `/opt/venv`** — `make sbx-new` builds the sandbox image and installs
+  the locked dependency set into an immutable `/opt/venv`. Use it for offline
+  `make verify`, lint, typecheck, and tests.
+
+`sbx` is a temporary development harness slated for extraction into a separate
+repository. Do not expand it to run runtime infrastructure; the storage and
+catalog stack runs from the host `.venv`.
 
 There are no runtime installs. The sandbox network is allow-listed, so `pip
 install`, `uv add`, `uv sync`, and similar commands fail closed. To change
 dependencies: edit `pyproject.toml`, run `make lock`, review the `uv.lock` diff,
-then run `make sbx` to rebuild and re-attach.
+then run `make sbx` to rebuild and re-attach, and `make host-venv` on the host
+to refresh `.venv`.
 
 ## Offline fixture mode
 
@@ -140,10 +155,11 @@ the required credits.
 | Path | Purpose |
 | --- | --- |
 | `src/canadian_buildings/` | Python package: config models, loaders, projection, fixture discovery, and transaction contracts. |
+| `src/canadian_buildings/lakehouse/` | Runtime lakehouse settings, S3/Iceberg/DuckDB clients, and credential redaction. Production code must not import `infra/`. |
 | `ingestion/config/` | Validated YAML source config: `http_defaults.yaml`, `federal_sources.yaml`, and `cities.yaml`. |
 | `contracts/` | Generated JSON Schemas for ingestion config, `dim_data_sources`, and `property_transactions`. |
 | `producer/` | Isolated synthetic `property_transactions` generator and chaos transforms. Production code must not import it. |
-| `infra/` | Admin-only local infrastructure: Compose stack, settings, secret generation, and runbook. Production code must not import it. |
+| `infra/` | Admin-only local Phase 1 infrastructure: Compose stack, settings, secret generation, bootstraps, and runbook. Production code must not import it. |
 | `tests/` | pytest suite, including offline contract, fixture, repo-guard, and documentation tests. |
 | `tests/fixtures/` | Small, plain-text, 100% synthetic fixtures for offline CI. |
 | `docs/` | Architecture, source profiles, sandbox/CI operations, attribution, and workflow docs. |
