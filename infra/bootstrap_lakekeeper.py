@@ -20,6 +20,7 @@ import httpx
 from pydantic import ValidationError
 
 from canadian_buildings.env_file import default_write_env_file
+from canadian_buildings.lakehouse.redaction import redact_secrets
 from canadian_buildings.lakehouse.settings import LakehouseSettings
 
 DEFAULT_LAKEKEEPER_URL: Final = "http://127.0.0.1:8181"
@@ -477,13 +478,6 @@ def wait_for_ready(
     raise BootstrapError("Lakekeeper did not become ready")
 
 
-def _redact_secret(message: str, settings: LakehouseSettings) -> str:
-    secret = settings.warehouse_rw.secret_access_key.get_secret_value()
-    if not secret:
-        return message
-    return message.replace(secret, "***")
-
-
 def _reconcile_warehouse(
     client: LakekeeperClient,
     settings: LakehouseSettings,
@@ -611,7 +605,7 @@ def run_bootstrap(
         _final_verify(admin, config.lakehouse, project_id)
         return report
     except BootstrapError as exc:
-        message = _redact_secret(str(exc), config.lakehouse)
+        message = redact_secrets(str(exc), config.lakehouse)
         if message != str(exc):
             raise BootstrapError(message) from None
         raise

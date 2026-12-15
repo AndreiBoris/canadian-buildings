@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, cast
+from typing import Any, Final, NoReturn, cast
 
 import boto3
 import httpx
@@ -24,7 +24,9 @@ from botocore.exceptions import ClientError
 from pydantic import ValidationError
 
 from canadian_buildings.env_file import default_write_env_file
+from canadian_buildings.lakehouse.redaction import redact_secrets
 from canadian_buildings.lakehouse.settings import (
+    RUNTIME_ROLES,
     LakehouseSettings,
     ScopedKey,
     validate_s3_endpoint,
@@ -343,11 +345,38 @@ class GarageAdminClient:
 
 def runtime_keys(settings: LakehouseSettings) -> tuple[RuntimeKey, ...]:
     """Return the canonical runtime keys in deterministic order."""
-    return (
-        RuntimeKey("landing_rw", settings.buckets.landing, settings.landing_rw),
-        RuntimeKey("warehouse_rw", settings.buckets.warehouse, settings.warehouse_rw),
-        RuntimeKey("serving_rw", settings.buckets.serving, settings.serving_rw),
+    return tuple(
+        RuntimeKey(role, settings.bucket_for(role), settings.scoped_key(role))
+        for role in RUNTIME_ROLES
     )
+
+
+def _redact(
+    message: str,
+    config: BootstrapConfig,
+    *,
+    extra_secrets: tuple[str, ...] = (),
+) -> str:
+    return redact_secrets(
+        message,
+        config.lakehouse,
+        extra_secrets=(
+            config.admin.token.get_secret_value(),
+            config.admin.rpc_secret.get_secret_value(),
+            *extra_secrets,
+        ),
+    )
+
+
+def _raise_redacted(message: str) -> NoReturn:
+    """Raise a sanitized error without linking the raw exception chain."""
+    redacted = BootstrapError(message)
+    try:
+        raise redacted from None
+    finally:
+        # ``from None`` hides the context but keeps ``__context__``; clear it
+        # so a later cleanup failure cannot re-expose the unredacted message.
+        redacted.__context__ = None
 
 
 def load_config(
@@ -885,44 +914,79 @@ def ensure_lifecycle(
         report.lifecycle_noop = True
         return
     created_key_id: str | None = None
+    ephemeral_secret: str | None = None
     try:
-        created = admin.create_key(BOOTSTRAP_KEY_NAME)
-        key_id = created.get("accessKeyId")
-        secret = created.get("secretAccessKey")
-        if not isinstance(key_id, str) or not isinstance(secret, str):
-            raise BootstrapError(
-                "Garage CreateKey response is missing accessKeyId or secretAccessKey"
-            )
-        created_key_id = key_id
-        for alias in needed:
-            admin.allow_bucket_key(
-                bucket_ids[alias],
-                created_key_id,
-                {"read": True, "write": True, "owner": True},
-            )
-        s3 = s3_client_factory(
-            created_key_id,
-            secret,
-            config.s3_endpoint,
-            config.lakehouse.s3_region,
-        )
         try:
-            report.lifecycle_cleared = _apply_lifecycle(s3, config.lakehouse, needed)
-            _verify_lifecycle(s3, config.lakehouse, needed)
-        except BootstrapError:
+            created = admin.create_key(BOOTSTRAP_KEY_NAME)
+            key_id = created.get("accessKeyId")
+            secret = created.get("secretAccessKey")
+            if not isinstance(key_id, str) or not isinstance(secret, str):
+                raise BootstrapError(
+                    "Garage CreateKey response is missing accessKeyId or secretAccessKey"
+                )
+            created_key_id = key_id
+            ephemeral_secret = secret
+            for alias in needed:
+                admin.allow_bucket_key(
+                    bucket_ids[alias],
+                    created_key_id,
+                    {"read": True, "write": True, "owner": True},
+                )
+            try:
+                s3 = s3_client_factory(
+                    created_key_id,
+                    secret,
+                    config.s3_endpoint,
+                    config.lakehouse.s3_region,
+                )
+            except BootstrapError:
+                raise
+            except Exception as exc:
+                detail = _redact(str(exc), config, extra_secrets=(secret,)).strip()
+                message = f"failed to create Garage lifecycle S3 client: {type(exc).__name__}"
+                if detail:
+                    message = f"{message}: {detail}"
+                _raise_redacted(message)
+            try:
+                report.lifecycle_cleared = _apply_lifecycle(s3, config.lakehouse, needed)
+                _verify_lifecycle(s3, config.lakehouse, needed)
+            except BootstrapError:
+                raise
+            except Exception as exc:
+                message = _redact(str(exc), config, extra_secrets=(secret,))
+                if message != str(exc):
+                    _raise_redacted(
+                        f"Garage lifecycle update failed: {type(exc).__name__}: {message}"
+                    )
+                _raise_redacted(f"Garage lifecycle update failed: {type(exc).__name__}")
+            finally:
+                close = getattr(s3, "close", None)
+                if callable(close):
+                    close()
+            if not _lifecycle_state_matches(admin, config.lakehouse):
+                raise BootstrapError("Garage lifecycle state did not converge")
+            report.lifecycle_updated = True
+        except BootstrapError as exc:
+            message = _redact(
+                str(exc),
+                config,
+                extra_secrets=(ephemeral_secret,) if ephemeral_secret is not None else (),
+            )
+            if message != str(exc):
+                _raise_redacted(message)
             raise
-        except Exception as exc:
-            raise BootstrapError(f"Garage lifecycle update failed: {type(exc).__name__}") from exc
         finally:
-            close = getattr(s3, "close", None)
-            if callable(close):
-                close()
-        if not _lifecycle_state_matches(admin, config.lakehouse):
-            raise BootstrapError("Garage lifecycle state did not converge")
-        report.lifecycle_updated = True
-    finally:
-        _cleanup_ephemeral(admin, created_key_id, sleep)
-        report.ephemeral_key_deleted = True
+            _cleanup_ephemeral(admin, created_key_id, sleep)
+            report.ephemeral_key_deleted = True
+    except BootstrapError as exc:
+        message = _redact(
+            str(exc),
+            config,
+            extra_secrets=(ephemeral_secret,) if ephemeral_secret is not None else (),
+        )
+        if message != str(exc):
+            _raise_redacted(message)
+        raise
 
 
 def _final_verify(
@@ -984,6 +1048,11 @@ def run_bootstrap(
         )
         _final_verify(admin, config)
         return report
+    except BootstrapError as exc:
+        message = _redact(str(exc), config)
+        if message != str(exc):
+            _raise_redacted(message)
+        raise
     finally:
         if owns_client:
             admin.close()

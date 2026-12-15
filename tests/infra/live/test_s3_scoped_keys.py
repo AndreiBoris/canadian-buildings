@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
 
-from canadian_buildings.lakehouse.clients import S3_ROLES, S3Role, get_s3_client
-from canadian_buildings.lakehouse.settings import LakehouseSettings
+from canadian_buildings.lakehouse.clients import get_s3_client
+from canadian_buildings.lakehouse.settings import RUNTIME_ROLES, LakehouseSettings, S3Role
 
 pytestmark = pytest.mark.infra
 
@@ -19,23 +19,14 @@ PROBE_PREFIX = "_verify_infra"
 
 @pytest.fixture(scope="module")
 def clients(lakehouse_settings: LakehouseSettings) -> Iterator[dict[S3Role, Any]]:
-    clients: dict[S3Role, Any] = {}
-    for role in S3_ROLES:
-        typed_role = cast(S3Role, role)
-        clients[typed_role] = get_s3_client(typed_role, lakehouse_settings)
+    clients: dict[S3Role, Any] = {
+        role: get_s3_client(role, lakehouse_settings) for role in RUNTIME_ROLES
+    }
     try:
         yield clients
     finally:
         for client in clients.values():
             client.close()
-
-
-def _buckets(settings: LakehouseSettings) -> dict[S3Role, str]:
-    return {
-        "landing_rw": settings.buckets.landing,
-        "warehouse_rw": settings.buckets.warehouse,
-        "serving_rw": settings.buckets.serving,
-    }
 
 
 def _assert_access_denied(exc_info: pytest.ExceptionInfo[ClientError]) -> None:
@@ -74,7 +65,7 @@ def test_scoped_keys_are_confined_to_their_bucket(
     clients: dict[S3Role, Any],
     lakehouse_settings: LakehouseSettings,
 ) -> None:
-    buckets = _buckets(lakehouse_settings)
+    buckets = {role: lakehouse_settings.bucket_for(role) for role in RUNTIME_ROLES}
     run_id = uuid.uuid4().hex
     sentinel_key = f"{PROBE_PREFIX}/{run_id}/sentinel.txt"
     denied_key = f"{PROBE_PREFIX}/{run_id}/denied.txt"
@@ -116,7 +107,7 @@ def test_scoped_keys_cannot_manage_lifecycle(
     clients: dict[S3Role, Any],
     lakehouse_settings: LakehouseSettings,
 ) -> None:
-    buckets = _buckets(lakehouse_settings)
+    buckets = {role: lakehouse_settings.bucket_for(role) for role in RUNTIME_ROLES}
     disabled_rule = {
         "Rules": [
             {
@@ -151,7 +142,7 @@ def test_scoped_keys_cannot_delete_or_create_buckets(
     clients: dict[S3Role, Any],
     lakehouse_settings: LakehouseSettings,
 ) -> None:
-    buckets = _buckets(lakehouse_settings)
+    buckets = {role: lakehouse_settings.bucket_for(role) for role in RUNTIME_ROLES}
     run_id = uuid.uuid4().hex
     probe_key = f"{PROBE_PREFIX}/{run_id}/bucket-guard.txt"
 

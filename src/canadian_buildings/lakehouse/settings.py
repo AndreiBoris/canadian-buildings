@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Final, Literal, Self, cast
 from urllib.parse import urlparse
@@ -41,13 +42,40 @@ ENV_WAREHOUSE_RW_SECRET_ACCESS_KEY: Final = "WAREHOUSE_RW_SECRET_ACCESS_KEY"
 ENV_SERVING_RW_ACCESS_KEY_ID: Final = "SERVING_RW_ACCESS_KEY_ID"
 ENV_SERVING_RW_SECRET_ACCESS_KEY: Final = "SERVING_RW_SECRET_ACCESS_KEY"
 
-RUNTIME_KEY_ENV_NAMES: Final = (
-    ENV_LANDING_RW_ACCESS_KEY_ID,
-    ENV_LANDING_RW_SECRET_ACCESS_KEY,
-    ENV_WAREHOUSE_RW_ACCESS_KEY_ID,
-    ENV_WAREHOUSE_RW_SECRET_ACCESS_KEY,
-    ENV_SERVING_RW_ACCESS_KEY_ID,
-    ENV_SERVING_RW_SECRET_ACCESS_KEY,
+S3Role = Literal["landing_rw", "warehouse_rw", "serving_rw"]
+
+
+@dataclass(frozen=True)
+class RuntimeRoleSpec:
+    """Canonical bucket and env-var names for one runtime S3 role."""
+
+    bucket: str
+    access_key_env: str
+    secret_access_key_env: str
+
+
+RUNTIME_ROLES: Final[dict[S3Role, RuntimeRoleSpec]] = {
+    "landing_rw": RuntimeRoleSpec(
+        BUCKET_LANDING,
+        ENV_LANDING_RW_ACCESS_KEY_ID,
+        ENV_LANDING_RW_SECRET_ACCESS_KEY,
+    ),
+    "warehouse_rw": RuntimeRoleSpec(
+        BUCKET_WAREHOUSE,
+        ENV_WAREHOUSE_RW_ACCESS_KEY_ID,
+        ENV_WAREHOUSE_RW_SECRET_ACCESS_KEY,
+    ),
+    "serving_rw": RuntimeRoleSpec(
+        BUCKET_SERVING,
+        ENV_SERVING_RW_ACCESS_KEY_ID,
+        ENV_SERVING_RW_SECRET_ACCESS_KEY,
+    ),
+}
+
+RUNTIME_KEY_ENV_NAMES: Final = tuple(
+    name
+    for spec in RUNTIME_ROLES.values()
+    for name in (spec.access_key_env, spec.secret_access_key_env)
 )
 
 _AWS_REGION_RE: Final = re.compile(
@@ -56,6 +84,12 @@ _AWS_REGION_RE: Final = re.compile(
 )
 _LOCAL_S3_HOSTS: Final = frozenset({"s3.local", "127.0.0.1", "localhost"})
 _LOOPBACK_HOSTS: Final = frozenset({"127.0.0.1", "localhost"})
+
+
+def _runtime_role_spec(role: str) -> RuntimeRoleSpec:
+    if role not in RUNTIME_ROLES:
+        raise ValueError(f"unknown S3 role {role!r}; expected one of {tuple(RUNTIME_ROLES)}")
+    return RUNTIME_ROLES[role]
 
 
 class SettingsModel(BaseModel):
@@ -163,6 +197,19 @@ class LakehouseSettings(SettingsModel):
     warehouse_rw: ScopedKey
     serving_rw: ScopedKey
 
+    def bucket_for(self, role: S3Role) -> str:
+        """Return the canonical bucket name for a runtime role."""
+        return _runtime_role_spec(role).bucket
+
+    def scoped_key(self, role: S3Role) -> ScopedKey:
+        """Return the loaded bucket-scoped key pair for a runtime role.
+
+        ``RUNTIME_ROLES`` keys are the ``LakehouseSettings`` field names, so the
+        role doubles as the attribute name. Unknown roles raise ``ValueError``.
+        """
+        _runtime_role_spec(role)
+        return cast(ScopedKey, getattr(self, role))
+
     @classmethod
     def from_env(
         cls,
@@ -193,21 +240,9 @@ class LakehouseSettings(SettingsModel):
                     _env_value(env, ENV_CATALOG_WAREHOUSE, BUCKET_WAREHOUSE),
                 ),
             ),
-            landing_rw=_scoped_key(
-                env,
-                ENV_LANDING_RW_ACCESS_KEY_ID,
-                ENV_LANDING_RW_SECRET_ACCESS_KEY,
-            ),
-            warehouse_rw=_scoped_key(
-                env,
-                ENV_WAREHOUSE_RW_ACCESS_KEY_ID,
-                ENV_WAREHOUSE_RW_SECRET_ACCESS_KEY,
-            ),
-            serving_rw=_scoped_key(
-                env,
-                ENV_SERVING_RW_ACCESS_KEY_ID,
-                ENV_SERVING_RW_SECRET_ACCESS_KEY,
-            ),
+            landing_rw=_load_scoped_key(env, "landing_rw"),
+            warehouse_rw=_load_scoped_key(env, "warehouse_rw"),
+            serving_rw=_load_scoped_key(env, "serving_rw"),
         )
 
 
@@ -219,8 +254,9 @@ def _env_value(env: Mapping[str, str], name: str, default: str) -> str:
     return value or default
 
 
-def _scoped_key(env: Mapping[str, str], access_name: str, secret_name: str) -> ScopedKey:
+def _load_scoped_key(env: Mapping[str, str], role: S3Role) -> ScopedKey:
+    spec = RUNTIME_ROLES[role]
     return ScopedKey(
-        access_key_id=env.get(access_name, "").strip(),
-        secret_access_key=env.get(secret_name, "").strip(),
+        access_key_id=env.get(spec.access_key_env, "").strip(),
+        secret_access_key=env.get(spec.secret_access_key_env, "").strip(),
     )
