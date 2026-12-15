@@ -218,9 +218,34 @@ def test_makefile_exposes_infra_targets() -> None:
         "infra-down",
         "infra-reset",
         "infra-logs",
+        "infra-bootstrap",
         "infra-bootstrap-garage",
+        "infra-bootstrap-lakekeeper",
     ):
         assert re.search(rf"^{re.escape(target)}:", makefile, re.MULTILINE)
+
+
+def test_infra_bootstrap_targets_are_phony() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    match = re.search(r"^\.PHONY: (.+)$", makefile, re.MULTILINE)
+    assert match is not None
+    targets = set(match.group(1).split())
+    for target in (
+        "infra-bootstrap",
+        "infra-bootstrap-garage",
+        "infra-bootstrap-lakekeeper",
+    ):
+        assert target in targets
+
+
+def test_makefile_help_lists_bootstrap_targets() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    match = re.search(r"^help:\n(?P<recipe>(?:\t.*\n)+)", makefile, re.MULTILINE)
+    assert match is not None
+    help_text = match.group("recipe")
+    assert "make infra-bootstrap-garage" in help_text
+    assert "make infra-bootstrap-lakekeeper" in help_text
+    assert "make infra-bootstrap " in help_text
 
 
 def test_infra_env_file_uses_shared_write_path() -> None:
@@ -243,6 +268,28 @@ def test_infra_bootstrap_garage_uses_shared_env_file() -> None:
         "uv run --frozen python -m infra.bootstrap_garage --env-file "
         '"$(INFRA_ENV_FILE)"' in makefile
     )
+
+
+def test_infra_bootstrap_lakekeeper_uses_shared_env_file() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    assert (
+        "uv run --frozen python -m infra.bootstrap_lakekeeper --env-file "
+        '"$(INFRA_ENV_FILE)"' in makefile
+    )
+    assert "LAKEKEEPER_BOOTSTRAP_ARGS ?=" in makefile
+
+
+def test_infra_bootstrap_runs_garage_then_lakekeeper_without_starting_compose() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    match = re.search(
+        r"^infra-bootstrap:[^\n]*\n(?P<recipe>(?:\t.*\n)*)",
+        makefile,
+        re.MULTILINE,
+    )
+    assert match is not None
+    block = match.group(0)
+    assert block.index("infra-bootstrap-garage") < block.index("infra-bootstrap-lakekeeper")
+    assert "infra-up" not in block
 
 
 def test_infra_compose_is_recursive_and_guards_empty_env_file() -> None:

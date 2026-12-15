@@ -14,13 +14,14 @@ production deployment template.
 | Garage S3 | `3900` | Local object store; bootstrap with `make infra-bootstrap-garage`. |
 | Garage admin | `3903` | Requires `GARAGE_ADMIN_TOKEN`; not for general use. |
 | Postgres 18 | `5432` | Shared metadata DB with per-service owner roles. |
-| Lakekeeper | `8181` | Iceberg REST catalog; local `allowall` auth. |
+| Lakekeeper | `8181` | Iceberg REST catalog; local `allowall` auth; bootstrap with `make infra-bootstrap-lakekeeper`. |
 | Lakekeeper migrate | none | One-shot; exits after migrations. |
 
 All host ports are bound to `127.0.0.1`. The `s3.local` name is a Compose
 network alias; add `127.0.0.1 s3.local` to `/etc/hosts` for host-side S3 access.
-The bootstrap itself uses the loopback endpoint, so it does not require that
-entry.
+The Garage bootstrap uses the loopback endpoint, while the Lakekeeper bootstrap
+only sends `http://s3.local:3900` as the warehouse profile for Lakekeeper to
+resolve inside Compose. Neither bootstrap requires the host `/etc/hosts` entry.
 
 ## Prerequisites
 
@@ -35,25 +36,39 @@ entry.
 ```bash
 make infra-env
 make infra-up
-make infra-bootstrap-garage
+make infra-bootstrap
 ```
 
 Expected: Garage, Postgres, and Lakekeeper become healthy; the
-`lakekeeper-migrate` container exits 0 after applying migrations; the bootstrap
-assigns the single-node layout, creates `landing`, `warehouse`, and `serving`,
-imports the three scoped runtime keys, and installs the 30-day `landing` TTL.
-The bootstrap is safe to rerun and becomes a no-op once converged.
+`lakekeeper-migrate` container exits 0 after applying migrations; the Garage
+bootstrap assigns the single-node layout, creates `landing`, `warehouse`, and
+`serving`, imports the three scoped runtime keys, and installs the 30-day
+`landing` TTL. The Lakekeeper bootstrap then initializes the server and
+registers an active `warehouse` catalog using the static `warehouse_rw` key
+with STS and remote signing disabled. Both bootstraps are safe to rerun and
+become zero-mutation no-ops once converged.
 
 ## Verify
 
 ```bash
 curl -sf http://127.0.0.1:8181/health
-make infra-bootstrap-garage
+make infra-bootstrap
+curl -sf http://127.0.0.1:8181/management/v1/info
+curl -sf http://127.0.0.1:8181/management/v1/warehouse
+curl -sf "http://127.0.0.1:8181/catalog/v1/config?warehouse=warehouse"
 make infra-logs SERVICE=postgres
 ```
 
-The bootstrap summary reports whether the layout was applied and whether the
-lifecycle state changed. It prints no secrets. Use
+`/management/v1/info` reports `"bootstrapped": true`. The warehouse list
+contains an active `warehouse` entry whose `storage-profile` has `flavor:
+"s3-compat"`, `endpoint: "http://s3.local:3900"`, `region: "garage"`,
+`path-style-access: true`, `sts-enabled: false`, and
+`remote-signing-enabled: false`. The catalog config response has no
+remote-signing `sign` endpoint; static credentials mean no vended credentials
+are returned on table loads.
+
+The bootstrap summaries report whether Garage layout/lifecycle state changed
+and how many Lakekeeper mutations occurred. They print no secrets. Use
 `make infra-logs SERVICE=garage` or `SERVICE=lakekeeper` for the others.
 
 For a direct Compose command, resolve the same shared env file used by the
@@ -111,12 +126,15 @@ volume or repository files.
 | `make infra-reset` | Converges to a fresh stack; **all local volumes are removed**. |
 | `make infra-logs` | Read-only log follow. |
 | `make infra-bootstrap-garage` | Converges layout, buckets, scoped keys, and lifecycle; safe to rerun and becomes a zero-mutation no-op. |
+| `make infra-bootstrap-lakekeeper` | Bootstraps Lakekeeper and reconciles the `warehouse` catalog; safe to rerun and becomes a zero-mutation no-op. |
+| `make infra-bootstrap` | Runs the Garage and Lakekeeper bootstraps in order; does not start Compose. |
 
 ## Secret rotation
 
-`make infra-env INFRA_ENV_ARGS=--force` rotates every managed key. That is safe
-before a Lakekeeper warehouse credential exists, but it is not a general
-in-place rotation after #73.
+`make infra-env INFRA_ENV_ARGS=--force` rotates every managed key. After a
+warehouse credential exists, keep the Lakekeeper encryption key stable or
+re-supply the credential; S3 runtime keys can be rotated in place as described
+below.
 
 - Postgres role passwords can be changed in place with `ALTER ROLE` (or
   `\password`) while the volume stays. Update the env file and recreate the
@@ -131,25 +149,38 @@ in-place rotation after #73.
   ```
   Zero means changing the key is safe. Non-zero means keep the key stable or
   re-supply each warehouse credential through the management API; otherwise the
-  old ciphertext is unreadable.
+  old ciphertext is unreadable. `--sync-credential` cannot repair a changed
+  encryption key.
+- `warehouse_rw` is stored encrypted in `catalog_db.secret`. Normal
+  `make infra-bootstrap` reruns never call the credential endpoint. After
+  rotating the Garage key, import it first:
+  ```bash
+  make infra-bootstrap-garage
+  make infra-bootstrap-lakekeeper LAKEKEEPER_BOOTSTRAP_ARGS=--sync-credential
+  ```
+  The second command updates the stored Lakekeeper credential in place. A
+  storage-profile update also resends the credential; if that update fails
+  after a key rotation, run `make infra-bootstrap-garage` first (or
+  `make infra-bootstrap`) so Garage imports the new key, then retry.
 - S3 runtime keys rotate through `make infra-bootstrap-garage`. If a key ID
   exists with a different secret, the bootstrap fails with two options:
   replace only that key pair in the env file and rerun, or do a full local
   rotation with `make infra-env INFRA_ENV_ARGS=--force && make infra-reset &&
-  make infra-bootstrap-garage`. The bootstrap imports and
+  make infra-bootstrap`. The bootstrap imports and
   verifies new keys before pruning old same-named keys; Garage cannot re-import
-  a deleted key ID. Restart consumers after rotation.
+  a deleted key ID. Restart consumers after rotation and sync the Lakekeeper
+  warehouse credential when the volume is preserved.
 - `make infra-env INFRA_ENV_ARGS=--force` rotates every managed secret,
   including the Postgres role passwords. Postgres only applies those passwords
   when initializing an empty volume, so an existing stack needs
   `make infra-reset` (destroys local state) or an in-place `ALTER ROLE`.
 
 `make infra-reset` is only required for a full reset, or when rotating the
-Lakekeeper encryption key without re-supplying credentials.
+Lakekeeper encryption key without re-supplying credentials. It is not required
+for a normal `warehouse_rw` rotation.
 
 ## Current boundaries
 
-- #73 — Lakekeeper bootstrap and `warehouse` registration.
 - #74 — consumer that relies on Postgres database isolation.
 - #75 — broader documentation, including SeaweedFS portability notes.
 
@@ -164,6 +195,8 @@ Before any shared or production deployment:
 - [ ] Keep Garage S3 (`3900`), Garage admin (`3903`), Postgres (`5432`), and
   Lakekeeper (`8181`) on `127.0.0.1`.
 - [ ] Keep secrets in the shared env file; never commit a repo-local `.env`.
+- [ ] Confirm the warehouse profile keeps `sts-enabled` and
+  `remote-signing-enabled` false and has no `key-prefix`.
 - [ ] Rotate Postgres passwords and Garage tokens in place; keep the Lakekeeper
   encryption key stable once warehouse credentials exist.
 - [ ] Confirm no `bootstrap_lifecycle` key remains after a bootstrap run; the
