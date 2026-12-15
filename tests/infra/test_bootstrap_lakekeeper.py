@@ -761,14 +761,20 @@ def test_error_message_redacts_secret(
 ) -> None:
     fake.bootstrapped = True
     fake.seed_warehouse()
-    secret = env_values["WAREHOUSE_RW_SECRET_ACCESS_KEY"]
-    fake.fail_credential_message = f"credential rejected for {secret}"
+    secrets_in_message = (
+        env_values["WAREHOUSE_RW_SECRET_ACCESS_KEY"],
+        env_values["LANDING_RW_SECRET_ACCESS_KEY"],
+        env_values["SERVING_RW_SECRET_ACCESS_KEY"],
+    )
+    fake.fail_credential_message = f"credential rejected for {' '.join(secrets_in_message)}"
 
     with pytest.raises(BootstrapError) as exc_info:
         _run(fake, config, sync_credential=True)
 
-    assert secret not in str(exc_info.value)
-    assert "***" in str(exc_info.value)
+    message = str(exc_info.value)
+    for secret in secrets_in_message:
+        assert secret not in message
+    assert "***" in message
 
 
 def test_env_file_wins_over_ambient_exports(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import secrets
 from pathlib import Path
+from typing import cast
 
 import pytest
 from pydantic import ValidationError
@@ -26,9 +27,11 @@ from canadian_buildings.lakehouse.settings import (
     ENV_WAREHOUSE_RW_ACCESS_KEY_ID,
     ENV_WAREHOUSE_RW_SECRET_ACCESS_KEY,
     RUNTIME_KEY_ENV_NAMES,
+    RUNTIME_ROLES,
     S3_ENDPOINT,
     S3_REGION,
     LakehouseSettings,
+    S3Role,
     ScopedKey,
 )
 
@@ -263,3 +266,66 @@ def test_direct_construction_allows_scoped_keys() -> None:
         serving_rw=key,
     )
     assert settings.path_style
+
+
+@pytest.mark.parametrize("role", RUNTIME_ROLES)
+def test_runtime_role_resolves_to_one_bucket_and_scoped_key(role: S3Role) -> None:
+    env = _keys()
+    settings = LakehouseSettings.from_env(environ=env)
+    expected = {
+        "landing_rw": (
+            BUCKET_LANDING,
+            settings.landing_rw,
+            ENV_LANDING_RW_ACCESS_KEY_ID,
+            ENV_LANDING_RW_SECRET_ACCESS_KEY,
+        ),
+        "warehouse_rw": (
+            BUCKET_WAREHOUSE,
+            settings.warehouse_rw,
+            ENV_WAREHOUSE_RW_ACCESS_KEY_ID,
+            ENV_WAREHOUSE_RW_SECRET_ACCESS_KEY,
+        ),
+        "serving_rw": (
+            BUCKET_SERVING,
+            settings.serving_rw,
+            ENV_SERVING_RW_ACCESS_KEY_ID,
+            ENV_SERVING_RW_SECRET_ACCESS_KEY,
+        ),
+    }
+    bucket, key, access_env, secret_env = expected[role]
+
+    assert settings.bucket_for(role) == bucket
+    assert settings.scoped_key(role) == key
+    assert settings.scoped_key(role).access_key_id == env[access_env]
+    assert settings.scoped_key(role).secret_access_key.get_secret_value() == env[secret_env]
+
+
+def test_runtime_roles_cover_each_bucket_once() -> None:
+    settings = LakehouseSettings.from_env(environ=_keys())
+    buckets = [settings.bucket_for(role) for role in RUNTIME_ROLES]
+
+    assert len(buckets) == len(set(buckets))
+    assert set(buckets) == {
+        settings.buckets.landing,
+        settings.buckets.warehouse,
+        settings.buckets.serving,
+    }
+
+
+def test_runtime_key_env_names_cover_exactly_the_role_env_names() -> None:
+    role_env_names = tuple(
+        name
+        for spec in RUNTIME_ROLES.values()
+        for name in (spec.access_key_env, spec.secret_access_key_env)
+    )
+
+    assert tuple(RUNTIME_KEY_ENV_NAMES) == role_env_names
+    assert len(RUNTIME_KEY_ENV_NAMES) == 2 * len(RUNTIME_ROLES)
+
+
+@pytest.mark.parametrize("method", ["bucket_for", "scoped_key"])
+def test_role_helpers_reject_unknown_roles(method: str) -> None:
+    settings = LakehouseSettings.from_env(environ=_keys())
+
+    with pytest.raises(ValueError, match="unknown S3 role"):
+        getattr(settings, method)(cast(S3Role, "admin"))

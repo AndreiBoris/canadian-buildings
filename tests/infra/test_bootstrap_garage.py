@@ -11,6 +11,7 @@ import httpx
 import pytest
 from botocore.exceptions import ClientError
 
+from canadian_buildings.lakehouse.settings import RUNTIME_ROLES, S3Role
 from infra import bootstrap_garage
 from infra.bootstrap_garage import (
     BOOTSTRAP_KEY_NAME,
@@ -81,6 +82,8 @@ class FakeGarage:
         self.fail_put_lifecycle = False
         self.fail_delete_key = False
         self.omit_secret = False
+        self.bucket_error_message: str | None = None
+        self.allow_bucket_key_echo_secret = False
         self.health_polls = 0
         self.healthy_after_polls: int | None = None
         self.calls: list[tuple[str, str]] = []
@@ -255,6 +258,8 @@ class FakeGarage:
                 }
             )
         if method == "GET" and path == "/v2/GetBucketInfo":
+            if self.bucket_error_message is not None:
+                return self._error(500, "InternalError", self.bucket_error_message)
             alias = request.url.params.get("globalAlias", "")
             if alias not in self.buckets:
                 return self._error(404, "NoSuchBucket", "bucket not found")
@@ -347,6 +352,15 @@ class FakeGarage:
             )
             requested = body.get("permissions") or {}
             if path == "/v2/AllowBucketKey":
+                if (
+                    self.allow_bucket_key_echo_secret
+                    and self.keys[access_key_id]["name"] == BOOTSTRAP_KEY_NAME
+                ):
+                    return self._error(
+                        500,
+                        "InternalError",
+                        f"denied for {self.keys[access_key_id]['secret']}",
+                    )
                 self.allow_calls += 1
                 self.allow_grants.append((self.keys[access_key_id]["name"], bucket_id))
                 for name in ("read", "write", "owner"):
@@ -420,6 +434,27 @@ def _run(fake: FakeGarage, config: BootstrapConfig) -> tuple[BootstrapReport, Fa
     finally:
         admin.close()
     return report, s3
+
+
+def _run_with_factory(
+    fake: FakeGarage,
+    config: BootstrapConfig,
+    factory: Any,
+) -> BootstrapReport:
+    admin = GarageAdminClient(
+        ADMIN_URL,
+        "test-token",
+        transport=httpx.MockTransport(fake.handle),
+    )
+    try:
+        return run_bootstrap(
+            config,
+            admin_client=admin,
+            s3_client_factory=factory,
+            sleep=lambda _: None,
+        )
+    finally:
+        admin.close()
 
 
 def _seed_ready(fake: FakeGarage, config: BootstrapConfig) -> dict[str, str]:
@@ -499,6 +534,16 @@ def test_first_run_converges(fake: FakeGarage, config: BootstrapConfig) -> None:
     assert s3.closed is True
 
 
+def test_runtime_keys_follow_the_canonical_roles(config: BootstrapConfig) -> None:
+    keys = runtime_keys(config.lakehouse)
+
+    assert [runtime_key.name for runtime_key in keys] == list(RUNTIME_ROLES)
+    for runtime_key in keys:
+        role = cast(S3Role, runtime_key.name)
+        assert runtime_key.bucket == config.lakehouse.bucket_for(role)
+        assert runtime_key.key == config.lakehouse.scoped_key(role)
+
+
 def test_second_run_is_zero_mutation(fake: FakeGarage, config: BootstrapConfig) -> None:
     _run(fake, config)
     before = _counters(fake)
@@ -548,6 +593,114 @@ def test_lifecycle_failure_deletes_ephemeral_key(fake: FakeGarage, config: Boots
     assert all(key["name"] != BOOTSTRAP_KEY_NAME for key in fake.keys.values())
 
 
+def test_ephemeral_secret_is_redacted_when_lifecycle_client_fails(
+    fake: FakeGarage,
+    config: BootstrapConfig,
+) -> None:
+    _seed_ready(fake, config)
+    fake.lifecycle.pop(config.lakehouse.buckets.landing)
+    captured: dict[str, str] = {}
+
+    def failing_factory(access_key_id: str, secret: str, *_: Any) -> Any:
+        captured["key_id"] = access_key_id
+        captured["secret"] = secret
+        raise RuntimeError(f"factory rejected {access_key_id} {secret}")
+
+    with pytest.raises(BootstrapError) as exc_info:
+        _run_with_factory(fake, config, failing_factory)
+
+    message = str(exc_info.value)
+    assert "failed to create Garage lifecycle S3 client: RuntimeError" in message
+    assert captured["secret"] not in message
+    assert "***" in message
+    assert captured["key_id"] in message
+    assert all(key["name"] != BOOTSTRAP_KEY_NAME for key in fake.keys.values())
+
+
+def test_lifecycle_api_error_redacts_ephemeral_secret(
+    fake: FakeGarage,
+    config: BootstrapConfig,
+) -> None:
+    _seed_ready(fake, config)
+    fake.lifecycle.pop(config.lakehouse.buckets.landing)
+    captured: dict[str, str] = {}
+
+    class FailingS3:
+        def put_bucket_lifecycle_configuration(
+            self,
+            *,
+            Bucket: str,
+            LifecycleConfiguration: dict[str, Any],
+        ) -> None:
+            raise RuntimeError(f"put failed for {captured['key_id']} using {captured['secret']}")
+
+        def close(self) -> None:
+            pass
+
+    def factory(access_key_id: str, secret: str, *_: Any) -> Any:
+        captured["key_id"] = access_key_id
+        captured["secret"] = secret
+        return FailingS3()
+
+    with pytest.raises(BootstrapError) as exc_info:
+        _run_with_factory(fake, config, factory)
+
+    message = str(exc_info.value)
+    assert captured["secret"] not in message
+    assert "***" in message
+    assert captured["key_id"] in message
+    assert all(key["name"] != BOOTSTRAP_KEY_NAME for key in fake.keys.values())
+
+
+def test_factory_error_preserves_non_secret_detail(
+    fake: FakeGarage,
+    config: BootstrapConfig,
+) -> None:
+    _seed_ready(fake, config)
+    fake.lifecycle.pop(config.lakehouse.buckets.landing)
+
+    def failing_factory(*_: Any) -> Any:
+        raise RuntimeError("extension failed")
+
+    with pytest.raises(BootstrapError) as exc_info:
+        _run_with_factory(fake, config, failing_factory)
+
+    message = str(exc_info.value)
+    assert "failed to create Garage lifecycle S3 client: RuntimeError: extension failed" in message
+    assert exc_info.value.__cause__ is None
+
+
+def test_cleanup_failure_does_not_leak_ephemeral_secret_in_context(
+    fake: FakeGarage,
+    config: BootstrapConfig,
+) -> None:
+    _seed_ready(fake, config)
+    fake.lifecycle.pop(config.lakehouse.buckets.landing)
+    fake.allow_bucket_key_echo_secret = True
+    fake.fail_delete_key = True
+
+    with pytest.raises(BootstrapError) as exc_info:
+        _run(fake, config)
+
+    exc = exc_info.value
+    message = str(exc)
+    stranded = {
+        key_id: key for key_id, key in fake.keys.items() if key["name"] == BOOTSTRAP_KEY_NAME
+    }
+    assert len(stranded) == 1
+    key_id, key = next(iter(stranded.items()))
+    assert key_id in message
+    assert key["secret"] not in message
+    assert key["secret"] not in repr(exc.__context__)
+
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        assert key["secret"] not in repr(current)
+        current = current.__context__
+
+
 def test_cleanup_failure_reports_stranded_key_id(fake: FakeGarage, config: BootstrapConfig) -> None:
     fake.fail_put_lifecycle = True
     fake.fail_delete_key = True
@@ -557,7 +710,13 @@ def test_cleanup_failure_reports_stranded_key_id(fake: FakeGarage, config: Boots
 
     message = str(exc_info.value)
     assert "failed to delete bootstrap_lifecycle" in message
-    assert any(key["name"] == BOOTSTRAP_KEY_NAME for key in fake.keys.values())
+    stranded = {
+        key_id: key for key_id, key in fake.keys.items() if key["name"] == BOOTSTRAP_KEY_NAME
+    }
+    assert len(stranded) == 1
+    key_id, key = next(iter(stranded.items()))
+    assert key_id in message
+    assert key["secret"] not in message
 
 
 def test_revokes_owner_extra_bucket_and_create_bucket(
@@ -882,6 +1041,25 @@ def test_lifecycle_payload_uses_filter_xml(fake: FakeGarage, config: BootstrapCo
     assert rule["Filter"] == {"Prefix": ""}
     assert rule["Expiration"] == {"Days": 30}
     assert "Prefix" not in rule
+
+
+def test_bootstrap_error_redacts_admin_secrets(
+    fake: FakeGarage,
+    config: BootstrapConfig,
+    env_values: dict[str, str],
+) -> None:
+    fake.bucket_error_message = (
+        f"denied for {env_values['GARAGE_ADMIN_TOKEN']} and {env_values['GARAGE_RPC_SECRET']}"
+    )
+
+    with pytest.raises(BootstrapError) as exc_info:
+        _run(fake, config)
+
+    message = str(exc_info.value)
+    assert env_values["GARAGE_ADMIN_TOKEN"] not in message
+    assert env_values["GARAGE_RPC_SECRET"] not in message
+    assert "***" in message
+    assert "Garage admin GET /v2/GetBucketInfo failed with 500" in message
 
 
 def test_error_message_contains_no_secrets(

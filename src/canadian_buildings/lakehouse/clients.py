@@ -9,7 +9,7 @@ never reach logs, tracebacks, or test output.
 from __future__ import annotations
 
 import contextlib
-from typing import Final, Literal
+from typing import Final
 from urllib.parse import urlparse
 
 import boto3
@@ -18,10 +18,9 @@ from botocore.client import BaseClient
 from botocore.config import Config
 from pyiceberg.catalog.rest import RestCatalog
 
-from .settings import LakehouseSettings, ScopedKey
+from .redaction import redact_secrets
+from .settings import RUNTIME_ROLES, LakehouseSettings, S3Role
 
-S3Role = Literal["landing_rw", "warehouse_rw", "serving_rw"]
-S3_ROLES: Final = ("landing_rw", "warehouse_rw", "serving_rw")
 DUCKDB_CATALOG_ALIAS: Final = "lakekeeper"
 DUCKDB_SECRET_NAME: Final = "canadian_buildings_warehouse"
 DUCKDB_BOOTSTRAP_STATEMENTS: Final = (
@@ -40,38 +39,12 @@ def _resolve_settings(settings: LakehouseSettings | None) -> LakehouseSettings:
     return settings if settings is not None else LakehouseSettings.from_env()
 
 
-def _scoped_key(role: S3Role, settings: LakehouseSettings) -> ScopedKey:
-    if role == "landing_rw":
-        return settings.landing_rw
-    if role == "warehouse_rw":
-        return settings.warehouse_rw
-    if role == "serving_rw":
-        return settings.serving_rw
-    raise ValueError(f"unknown S3 role {role!r}; expected one of {S3_ROLES}")
-
-
-def _redact(message: str, settings: LakehouseSettings) -> str:
-    """Replace raw and SQL-escaped credentials in a diagnostic message."""
-    candidates: set[str] = set()
-    for key in (settings.landing_rw, settings.warehouse_rw, settings.serving_rw):
-        for value in (key.access_key_id, key.secret_access_key.get_secret_value()):
-            if not value:
-                continue
-            candidates.add(value)
-            candidates.add(value.replace("'", "''"))
-    # Longest first so an escaped value cannot be partially replaced first and
-    # leave a stray quote from the original literal.
-    for value in sorted(candidates, key=len, reverse=True):
-        message = message.replace(value, "***")
-    return message
-
-
 def _client_error(
     context: str,
     exc: Exception,
     settings: LakehouseSettings,
 ) -> LakehouseClientError:
-    detail = _redact(str(exc), settings).strip()
+    detail = redact_secrets(str(exc), settings).strip()
     message = f"{context}: {type(exc).__name__}"
     if detail:
         message = f"{message}: {detail}"
@@ -88,10 +61,10 @@ def get_s3_client(
     default credential. Unknown roles raise ``ValueError``; client-construction
     failures raise a secret-free ``LakehouseClientError``.
     """
-    if role not in S3_ROLES:
-        raise ValueError(f"unknown S3 role {role!r}; expected one of {S3_ROLES}")
+    if role not in RUNTIME_ROLES:
+        raise ValueError(f"unknown S3 role {role!r}; expected one of {tuple(RUNTIME_ROLES)}")
     resolved = _resolve_settings(settings)
-    key = _scoped_key(role, resolved)
+    key = resolved.scoped_key(role)
     try:
         return boto3.client(
             "s3",

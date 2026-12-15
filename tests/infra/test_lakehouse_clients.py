@@ -20,7 +20,6 @@ from canadian_buildings.lakehouse import clients
 from canadian_buildings.lakehouse.clients import (
     DUCKDB_BOOTSTRAP_STATEMENTS,
     LakehouseClientError,
-    S3Role,
     get_duckdb_connection,
     get_iceberg_catalog,
     get_s3_client,
@@ -32,7 +31,9 @@ from canadian_buildings.lakehouse.settings import (
     ENV_SERVING_RW_SECRET_ACCESS_KEY,
     ENV_WAREHOUSE_RW_ACCESS_KEY_ID,
     ENV_WAREHOUSE_RW_SECRET_ACCESS_KEY,
+    RUNTIME_ROLES,
     LakehouseSettings,
+    S3Role,
     ScopedKey,
 )
 
@@ -56,9 +57,10 @@ def settings() -> LakehouseSettings:
 
 
 def _credentials(settings: LakehouseSettings) -> list[str]:
+    keys = [settings.scoped_key(role) for role in RUNTIME_ROLES]
     return [
         value
-        for key in (settings.landing_rw, settings.warehouse_rw, settings.serving_rw)
+        for key in keys
         for value in (key.access_key_id, key.secret_access_key.get_secret_value())
         if value
     ]
@@ -401,3 +403,12 @@ def test_lakehouse_package_reexports_factories() -> None:
     assert lakehouse.LakehouseClientError is LakehouseClientError
     assert "get_s3_client" in lakehouse.__all__
     assert "LakehouseClientError" in lakehouse.__all__
+
+
+def test_lakehouse_package_reexports_runtime_roles() -> None:
+    assert clients.S3Role is S3Role
+    assert clients.RUNTIME_ROLES is RUNTIME_ROLES
+    assert lakehouse.S3Role is S3Role
+    assert lakehouse.RUNTIME_ROLES is RUNTIME_ROLES
+    assert "S3Role" in lakehouse.__all__
+    assert "RUNTIME_ROLES" in lakehouse.__all__

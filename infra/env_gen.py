@@ -18,14 +18,7 @@ from canadian_buildings.env_file import (
     parse_env_line,
     parse_env_text,
 )
-from canadian_buildings.lakehouse.settings import (
-    ENV_LANDING_RW_ACCESS_KEY_ID,
-    ENV_LANDING_RW_SECRET_ACCESS_KEY,
-    ENV_SERVING_RW_ACCESS_KEY_ID,
-    ENV_SERVING_RW_SECRET_ACCESS_KEY,
-    ENV_WAREHOUSE_RW_ACCESS_KEY_ID,
-    ENV_WAREHOUSE_RW_SECRET_ACCESS_KEY,
-)
+from canadian_buildings.lakehouse.settings import RUNTIME_ROLES
 from infra.settings import (
     ENV_DAGSTER_DB,
     ENV_GARAGE_ADMIN_TOKEN,
@@ -72,13 +65,20 @@ def _passphrase() -> str:
     return secrets.token_urlsafe(32)
 
 
+def _runtime_managed_keys() -> tuple[ManagedKey, ...]:
+    """Return one access-key and one secret entry per canonical runtime role."""
+    return tuple(
+        managed
+        for spec in RUNTIME_ROLES.values()
+        for managed in (
+            ManagedKey(spec.access_key_env, _garage_access_key_id),
+            ManagedKey(spec.secret_access_key_env, _hex64),
+        )
+    )
+
+
 MANAGED_KEYS: Final = (
-    ManagedKey(ENV_LANDING_RW_ACCESS_KEY_ID, _garage_access_key_id),
-    ManagedKey(ENV_LANDING_RW_SECRET_ACCESS_KEY, _hex64),
-    ManagedKey(ENV_WAREHOUSE_RW_ACCESS_KEY_ID, _garage_access_key_id),
-    ManagedKey(ENV_WAREHOUSE_RW_SECRET_ACCESS_KEY, _hex64),
-    ManagedKey(ENV_SERVING_RW_ACCESS_KEY_ID, _garage_access_key_id),
-    ManagedKey(ENV_SERVING_RW_SECRET_ACCESS_KEY, _hex64),
+    *_runtime_managed_keys(),
     ManagedKey(ENV_GARAGE_ADMIN_TOKEN, _passphrase),
     ManagedKey(ENV_GARAGE_RPC_SECRET, _hex64),
     ManagedKey(ENV_POSTGRES_SUPERUSER, _passphrase),
