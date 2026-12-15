@@ -4,9 +4,27 @@ doc_authority: intent
 
 # Target Architecture
 
-> **Status:** Target design — not implemented. Implementation status is tracked
-> by project milestones. The phased build plan and cross-phase rules live in
-> [`roadmap.md`](roadmap.md).
+> **Status:** Target design for Phases 2–7. The Phase 1 storage/catalog
+> foundation is implemented under [`infra/`](../infra/README.md) and
+> [`src/canadian_buildings/lakehouse/`](../src/canadian_buildings/lakehouse/settings.py).
+> The phased build plan and cross-phase rules live in [`roadmap.md`](roadmap.md).
+
+## Phase 1 Implemented Boundary
+
+The storage and catalog portion of this diagram is implemented and locally
+verified. The compute, orchestration, lineage, and serving components remain
+target design.
+
+| Interface | Implemented contract |
+| --- | --- |
+| Object store | Garage `v2.6.0` at `http://s3.local:3900`; path-style access; region `garage`. |
+| Buckets | `landing` with a 30-day expiration rule; `warehouse` for Iceberg through Lakekeeper; `serving` for AI/GIS artifacts. `warehouse` and `serving` have no bucket TTL, and S3 bucket versioning is not enabled. |
+| Catalog | Lakekeeper `v0.15.2` at `http://127.0.0.1:8181/catalog`; local `allowall` authorization; warehouse name `warehouse`. |
+| Warehouse credential | Static `warehouse_rw`; `sts-enabled: false`; `remote-signing-enabled: false`; no `key-prefix`. |
+| Runtime keys | `RUNTIME_ROLES`: `landing_rw`, `warehouse_rw`, and `serving_rw`, each scoped to one bucket; an ephemeral `bootstrap_lifecycle` owner key exists only during lifecycle mutation. |
+| Postgres | `18.7-alpine`; `postgres-data:/var/lib/postgresql`; `lakekeeper`, `dagster`, and `marquez` are non-superuser `OWNER` roles for `catalog_db`, `dagster_db`, and `marquez_db`. |
+| Runtime vs. admin | Runtime code lives in `src/canadian_buildings/lakehouse/` (`settings.py`, `clients.py`, `redaction.py`); admin code lives in `infra/`. `infra/` may import `canadian_buildings`; the reverse import is forbidden. |
+| Verification | Offline `tests/infra/` runs through `make verify`; host-only live tests run through `make verify-infra`; `.github/workflows/infra-ci.yml` runs the live tier on path-filtered changes. |
 
 ## System & Boundary Map
 
@@ -39,7 +57,7 @@ flowchart TB
     MUN & STAT --> DLT
     RP --> GATE
 
-    subgraph GARAGE["Garage S3 (s3.local — SeaweedFS-Portable)"]
+    subgraph GARAGE["Garage S3 v2.6.0 (s3.local — SeaweedFS-Portable)"]
         direction TB
 
         subgraph LANDING["Bucket 1: landing/ (No Iceberg)"]
@@ -87,8 +105,8 @@ flowchart TB
         DAG["Dagster (dagster dev)<br/>Assets, Soda Checks & Compaction"]:::ctrl
         MARQ["OpenLineage -> Marquez<br/>(Column Lineage, _data_origin, pii Tags)"]:::ctrl
         ERASE["Tag-Driven Erasure Asset<br/>(Iceberg Positional Deletes)"]:::ctrl
-        PG[("Shared Postgres 18<br/>catalog_db | dagster_db | marquez_db")]:::infra
-        LAKE["Lakekeeper<br/>(Rust Iceberg REST Catalog)"]:::infra
+        PG[("Shared Postgres 18.7<br/>catalog_db | dagster_db | marquez_db")]:::infra
+        LAKE["Lakekeeper v0.15.2<br/>(Rust Iceberg REST; local allowall)"]:::infra
     end
 
     SQLM <--> LAKE

@@ -4,9 +4,10 @@ doc_authority: intent
 
 # Local-First DataOps Roadmap
 
-> **Status:** Target plan. Implementation status is tracked by the phase
-> milestones in [`tickets.md`](tickets.md). The system boundary diagram and
-> entity sketch live in [`architecture.md`](architecture.md).
+> **Status:** Target plan. Phase 0 and Phase 1 are complete; Phases 2–7 remain
+> target work. Implementation status is tracked by the phase milestones in
+> [`tickets.md`](tickets.md). The system boundary diagram and entity sketch live
+> in [`architecture.md`](architecture.md).
 
 The platform is organized as three intersecting planes rather than a
 left-to-right pipeline:
@@ -23,16 +24,16 @@ The same split is used by the project board's **Plane** field.
 
 ## Phase summary
 
-| Phase | Milestone | Primary deliverable |
-| --- | --- | --- |
-| 0 | Repo Hygiene, City Discovery & Dev Bootstrap | Repository hygiene, source config, synthetic fixtures, producer contract |
-| 1 | Storage & Catalog Foundation | Garage, Postgres 18, Lakekeeper, and three scoped buckets |
-| 2 | Dual-Track Ingestion & Shift-Left Contracts | Municipal adapters, Redpanda stream, contracts, DLQ |
-| 3 | SQLMesh Transformations, Spatial Joins & Virtual CI/CD | Normalization, ODA/ODB resolution, virtual environments |
-| 4 | Dagster Orchestration & OpenLineage/Marquez Spine | Software-defined assets, lineage, Iceberg maintenance |
-| 5 | Soda Core Observability & Tag-Driven Privacy Scrubbing | Quality monitors, leak gate, erasure workflow |
-| 6 | Unstructured RAG Pipeline & Eval Gate | LanceDB index, zero-PII embedding, promotion gate |
-| 7 | Boring Semantic Layer, FinOps, Chaos GameDay & Map North Star | Semantic/MCP layer, cost telemetry, resilience, map |
+| Phase | Milestone | Primary deliverable | Status |
+| --- | --- | --- | --- |
+| 0 | Repo Hygiene, City Discovery & Dev Bootstrap | Repository hygiene, source config, synthetic fixtures, producer contract | Complete |
+| 1 | Storage & Catalog Foundation | Garage, Postgres 18, Lakekeeper, and three scoped buckets | Complete |
+| 2 | Dual-Track Ingestion & Shift-Left Contracts | Municipal adapters, Redpanda stream, contracts, DLQ | Target |
+| 3 | SQLMesh Transformations, Spatial Joins & Virtual CI/CD | Normalization, ODA/ODB resolution, virtual environments | Target |
+| 4 | Dagster Orchestration & OpenLineage/Marquez Spine | Software-defined assets, lineage, Iceberg maintenance | Target |
+| 5 | Soda Core Observability & Tag-Driven Privacy Scrubbing | Quality monitors, leak gate, erasure workflow | Target |
+| 6 | Unstructured RAG Pipeline & Eval Gate | LanceDB index, zero-PII embedding, promotion gate | Target |
+| 7 | Boring Semantic Layer, FinOps, Chaos GameDay & Map North Star | Semantic/MCP layer, cost telemetry, resilience, map | Target |
 
 ## 1. North Star and core decisions
 
@@ -247,13 +248,18 @@ dependency on the storage or compute stack.
 Git history and lets the scrubbing rules be tested against schema-accurate
 fixtures before any live municipal feed is touched.
 
-## 5. Phase 1 — Storage and catalog foundation
+## 5. Phase 1 — Storage and catalog foundation (complete)
 
 ### Stack
 
 Garage (lightweight S3-compatible object store), Apache Iceberg, Lakekeeper
 (Rust Iceberg REST catalog), and a shared Postgres 18 instance with
 `catalog_db`, `dagster_db`, and `marquez_db`.
+
+**Landed:** Garage `v2.6.0`, Postgres `18.7`, Lakekeeper `v0.15.2`, the three
+canonical buckets, idempotent Garage and Lakekeeper bootstraps, runtime
+lakehouse clients, `make verify-infra`, and `infra-ci.yml`. The operational
+runbook is [`infra/README.md`](../infra/README.md).
 
 ### Build
 
@@ -276,7 +282,8 @@ Garage (lightweight S3-compatible object store), Apache Iceberg, Lakekeeper
       and positional deletes.
     - **`serving`** (no Iceberg) — non-tabular AI and GIS serving artifacts:
       LanceDB vector tables and future `.pmtiles` or GeoParquet map assets.
-- Document SeaweedFS portability rules in `infra/README.md`:
+- Documented SeaweedFS portability rules in
+  [`infra/README.md`](../infra/README.md):
     - use the vendor-neutral local hostname `127.0.0.1 s3.local` in
       `/etc/hosts` and Docker Compose to avoid container-versus-host
       split-brain;
@@ -294,10 +301,13 @@ Garage (lightweight S3-compatible object store), Apache Iceberg, Lakekeeper
 ### Interfaces and dependencies
 
 The S3 endpoint, Lakekeeper REST endpoint, and Postgres roles are the shared
-interfaces for all later phases. Phase 1 uses the unprofiled base Compose stack
-and stays under roughly 400 MB idle RAM.
+interfaces for all later phases. The host `.venv` (`make host-venv`) runs the
+bootstraps and live tier; the `sbx` `/opt/venv` runs the offline gate. Phase 1
+uses the unprofiled base Compose stack and stays under roughly 400 MB idle RAM.
 
 ### Exit criteria
+
+All Phase 1 exit criteria are met:
 
 - `docker compose up -d` brings Garage, Postgres 18, and Lakekeeper to a
   healthy state.
