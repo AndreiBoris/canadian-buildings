@@ -1,61 +1,31 @@
 # Canadian Buildings
 
-A local-first DataOps platform for Canadian building footprints, municipal
-building permits, and synthetic property transactions. The repository is being
-built in phases: the Phase 0 source contracts, synthetic fixtures, sandbox
-toolchain, and documentation are implemented; the full data platform described
-in [docs/architecture.md](docs/architecture.md) is target design.
+**Start here:** Read the summary and status, then run the [Quickstart](#quickstart).
 
-## North Star
+## What this is
 
-A zoomable, privacy-safe interactive map of building footprints and permit
-activity across Canadian municipalities, with a time slider for scrubbing
-forward and backward through construction and redevelopment history. It is
-backed by de-identified, time-interval-modeled core tables and a semantic/MCP
-layer that supports safe LLM-driven area and timeline exploration.
+Canadian building, address, and permit data is published piecemeal by Statistics
+Canada and municipalities in different schemas and licences. This repository
+builds a local-first DataOps platform that turns those public sources plus a
+synthetic property-transactions stream into a privacy-safe, time-aware dataset
+for maps and analysis. The long-term product is a zoomable map with a time slider,
+backed by de-identified core tables and a semantic/MCP layer. Today the repo ships
+validated source config and generated JSON Schemas, synthetic-only fixtures, an
+isolated transaction generator, a fail-closed offline quality gate, and a local
+Garage/Postgres/Lakekeeper stack with runtime clients and live tests; ingestion
+adapters, transformations, orchestration, and the map are not built yet.
 
-The North Star is a target product, not a current feature. Phase 0 provides the
-contracts, fixtures, and development environment that later phases build on.
+## Implemented vs. target design
 
-## Three-plane architecture
+| Shipped on `main` | Target design (not built) |
+| --- | --- |
+| **Contracts:** validated ODB/ODA + Toronto/Brampton/Kitchener [config](ingestion/config/), Pydantic [models](src/canadian_buildings/config/models.py), generated [schemas](contracts/), `dim_data_sources` [projection](src/canadian_buildings/config/projection.py), [contract tests](tests/contracts/test_data_sources_contract.py). | **Contracts:** AST-aware CI/CD, virtual data environments, and the producer-aware contract gateway/DLQ. |
+| **Synthetic data:** [fixtures](tests/fixtures/README.md), strict `USE_FIXTURES` [loader](src/canadian_buildings/config/fixtures.py), [synthetic guard](tests/ingest/test_offline_fixtures.py), isolated [producer](producer/README.md), v1 [contract](contracts/property_transactions.schema.json). | **Ingestion:** live dlt/StatCan/municipal adapters, Redpanda stream, and DLQ routing. |
+| **Storage:** Garage/Postgres 18/Lakekeeper [runbook](infra/README.md), scoped keys/TTL [Makefile](Makefile), [clients](src/canadian_buildings/lakehouse/clients.py), live [PyIceberg/DuckDB tests](tests/infra/live/). | **Transformation:** SQLMesh transformation layers on DuckDB, analytical Iceberg tables, and vector serving. |
+| **Guardrails:** [.gitignore](.gitignore), [.env.example](.env.example), [branch hooks](.githooks/pre-commit), [ticket format](docs/tickets.md), [PR template](.github/PULL_REQUEST_TEMPLATE.md), [sandbox toolchain](docs/agent_sandbox.md), [secret scanning/CI](docs/ci.md), [zero-PII guard](tests/ingest/test_offline_fixtures.py). | **Orchestration and serving:** Dagster, OpenLineage/Marquez, drift monitors, Soda/erasure/FinOps, LanceDB/Boring Semantic Layer (BSL), time-slider map. |
 
-The target system is organized as three intersecting planes rather than a
-left-to-right pipeline. The same split is used by the project board's **Plane**
-field; `Repo / Infra` is a cross-cutting work area, not a fourth plane.
-
-| Plane | What it owns | Current footprint (Phase 0–1) |
-| --- | --- | --- |
-| **Data & Compute Plane** | Where bytes land, transform, and get indexed: open lakehouse storage, ephemeral embedded compute, and vector serving. | Validated source config and synthetic fixtures; the local Garage, Postgres 18, and Lakekeeper stack under `infra/`; runtime lakehouse clients under `src/canadian_buildings/lakehouse/`; offline and live verification. Compute and vector services are not implemented. |
-| **Control & Contract Plane** | Where changes are gated before production: producer-aware data contracts, AST-aware CI/CD, and virtual data environments. | Pydantic-backed ingestion config, generated JSON Schemas, offline contract tests, and the sandbox quality gate. |
-| **Observability & Governance Spine** | Where runtime state, blast radius, tag-driven privacy, and cost are tracked: OpenLineage, drift monitors, and FinOps telemetry. | The zero-real-PII policy and fixture guards. Lineage, runtime checks, and FinOps are future work. |
-
-The full target diagram, entity sketch, and schema boundaries live in
-[docs/architecture.md](docs/architecture.md).
-
-## Current phase status
-
-**Phase 0 — Repo Hygiene, City Discovery & Dev Bootstrap** is complete:
-
-- repository hygiene: `.gitignore` data rules, `.env.example`, secret scanning,
-  branch-name hooks, and ticket/PR templates;
-- validated ingestion config for StatCan ODB/ODA and the Toronto, Brampton, and
-  Kitchener permit feeds;
-- generated JSON Schemas under `contracts/` and the `dim_data_sources`
-  projection;
-- 100% synthetic offline fixtures and strict `USE_FIXTURES` handling;
-- the isolated `producer/` synthetic transaction generator and the
-  `property_transactions` v1 contract;
-- the `/opt/venv` sandbox toolchain and the CI quality gate.
-
-**Phase 1 — Storage & Catalog Foundation** is complete. The local Garage,
-Postgres 18, and Lakekeeper Compose stack is implemented under `infra/`; Garage
-layout, buckets, scoped S3 keys, and the `landing` TTL are bootstrapped with
-`make infra-bootstrap-garage`. Lakekeeper server initialization and the
-`warehouse` catalog registration are handled by `make infra-bootstrap-lakekeeper`
-(or `make infra-bootstrap` for both, in order). Runtime lakehouse clients and
-live PyIceberg/DuckDB verification are implemented under
-`src/canadian_buildings/lakehouse/` and `tests/infra/live/`. See
-[infra/README.md](infra/README.md) and [docs/roadmap.md](docs/roadmap.md).
+Target design and phase plan: [docs/architecture.md](docs/architecture.md) and
+[docs/roadmap.md](docs/roadmap.md).
 
 ## Quickstart
 
@@ -75,18 +45,66 @@ After the first build, `make sbx` re-attaches to the existing sandbox. Running
 sandbox is missing. The full sandbox workflow, rebuild rules, and Make targets
 are in [docs/agent_sandbox.md](docs/agent_sandbox.md).
 
-For the local infrastructure stack, run `make host-venv` on the host and follow
-[infra/README.md](infra/README.md). `make verify-infra` is host-only and must not
-run inside `sbx`.
+Local infrastructure runs from the host `.venv`: add `127.0.0.1 s3.local` to
+`/etc/hosts`, run `make host-venv`, then follow [infra/README.md](infra/README.md)
+through `make infra-env`, `make infra-up`, `make infra-bootstrap`, and
+`make verify-infra`. `make infra-bootstrap-garage` covers the layout, buckets,
+scoped keys, and the `landing` TTL; `make infra-bootstrap-lakekeeper` initializes
+the server and registers the `warehouse` catalog; `make infra-bootstrap` runs both
+in order. `make verify-infra` is host-only and must not run inside `sbx`.
+
+## What this build demonstrates
+
+- **Contract-first config with generated schemas.** The ingestion config is
+  Pydantic-validated, the committed JSON Schemas are generated from those models,
+  and a test fails when either side drifts:
+  [config models](src/canadian_buildings/config/models.py),
+  [schema exporter](src/canadian_buildings/config/schema_export.py),
+  [contracts/](contracts/),
+  [contract tests](tests/contracts/test_data_sources_contract.py).
+- **Fail-closed CI and sandbox.** `make verify` runs inside the sandbox, refuses a
+  missing or stale image, and CI runs the same baked toolchain with `--network
+  none`; skip APIs and cross-boundary imports are banned by tests:
+  [Makefile](Makefile), [quality-gate.yml](.github/workflows/quality-gate.yml),
+  [CI contract](docs/ci.md),
+  [fail-closed tests](tests/repo/test_fail_closed_tests.py),
+  [import-boundary test](tests/repo/test_import_boundaries.py).
+- **Synthetic-only fixtures.** Every enabled source has a committed fixture, and a
+  guard rejects real-looking emails, phone numbers, postal codes, and
+  non-synthetic names: [fixture policy](tests/fixtures/README.md),
+  [fixture guard](tests/ingest/test_offline_fixtures.py),
+  [strict loader](src/canadian_buildings/config/fixtures.py),
+  [.env.example](.env.example).
+- **Stacked branches and worktrees.** One stack per worktree, branch names
+  enforced locally and in CI, and stacked PRs use `Part of`/`Base` until the final
+  PR closes the ticket: [agent workflow](AGENTS.md),
+  [branch rules](docs/branches.md), [stacked PRs](docs/pull-requests.md),
+  [pre-commit hook](.githooks/pre-commit),
+  [branch-name CI](.github/workflows/branch-name.yml).
+
+## Target design
+
+The North Star is a target product, not a current feature: a zoomable,
+privacy-safe interactive map of building footprints and permit activity across
+Canadian municipalities, with a time slider for scrubbing forward and backward
+through construction and redevelopment history. It is backed by de-identified,
+time-interval-modeled core tables and a semantic/MCP layer that supports safe
+LLM-driven area and timeline exploration.
+
+The target system is organized as three intersecting planes rather than a
+left-to-right pipeline; the same split is used by the project board's **Plane**
+field, and `Repo / Infra` is cross-cutting, not a fourth plane. See
+[docs/architecture.md](docs/architecture.md) and
+[docs/roadmap.md](docs/roadmap.md).
 
 ## One lockfile, two environments
 
-`pyproject.toml` is the dependency input. `make lock` resolves it into
-`uv.lock` on the host in a pinned, unprivileged `uv` container. Both
-environments install from that one lockfile:
+`pyproject.toml` is the dependency input. `make lock` resolves it into `uv.lock`
+on the host in a pinned, unprivileged `uv` container. Both environments install
+from that one lockfile:
 
-- **Host `.venv`** — `make host-venv` runs `uv sync --frozen` on the host. Use
-  it for `infra/` bootstraps, `make verify-infra`, and future runtime services.
+- **Host `.venv`** — `make host-venv` runs `uv sync --frozen` on the host. Use it
+  for `infra/` bootstraps, `make verify-infra`, and future runtime services.
 - **Sandbox `/opt/venv`** — `make sbx-new` builds the sandbox image and installs
   the locked dependency set into an immutable `/opt/venv`. Use it for offline
   `make verify`, lint, typecheck, and tests.
@@ -98,10 +116,12 @@ catalog stack runs from the host `.venv`.
 There are no runtime installs. The sandbox network is allow-listed, so `pip
 install`, `uv add`, `uv sync`, and similar commands fail closed. To change
 dependencies: edit `pyproject.toml`, run `make lock`, review the `uv.lock` diff,
-then run `make sbx` to rebuild and re-attach, and `make host-venv` on the host
-to refresh `.venv`.
+then run `make sbx` to rebuild and re-attach, and `make host-venv` on the host to
+refresh `.venv`.
 
-## Offline fixture mode
+## Synthetic data and privacy
+
+### Offline fixture mode
 
 `USE_FIXTURES=true` selects the committed synthetic fixtures instead of live
 sources; it is the default in [.env.example](.env.example). The helper
@@ -109,22 +129,18 @@ sources; it is the default in [.env.example](.env.example). The helper
 ambiguous values, while `fixture_specs()` maps every enabled source in the
 ingestion config to a committed fixture.
 
-The fixture set includes:
-
-- StatCan ODB and ODA fixtures under `tests/fixtures/statcan/`;
-- Toronto, Brampton, and Kitchener permit fixtures under
-  `tests/fixtures/municipal/`;
-- the Track B synthetic transaction stream at
-  `tests/fixtures/transactions/property_transactions.jsonl`, with its contract
-  at [contracts/property_transactions.schema.json](contracts/property_transactions.schema.json)
-  and generator at [producer/README.md](producer/README.md).
+The fixture set covers StatCan ODB and ODA, the Toronto, Brampton, and Kitchener
+permit feeds, and the Track B synthetic transaction stream. Layout, formats, and
+synthetic policy are in [tests/fixtures/README.md](tests/fixtures/README.md); the
+transaction contract is
+[contracts/property_transactions.schema.json](contracts/property_transactions.schema.json)
+and the generator is [producer/README.md](producer/README.md).
 
 CI runs with synthetic fixtures and no external network calls. The `--offline`
 CLI flag is **not implemented yet**; it lands in Phase 2 with the ingestion
-adapters. Fixture details and the synthetic policy are documented in
-[tests/fixtures/README.md](tests/fixtures/README.md).
+adapters.
 
-## Zero-real-PII guarantee
+### Zero-real-PII guarantee
 
 This repository and its fixtures contain **no raw municipal or federal records
 and no real personal data**. Committed fixtures are 100% synthetic: fabricated
