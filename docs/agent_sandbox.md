@@ -88,7 +88,7 @@ make sbx-new SBX_RM_FLAGS=--force
 | `make uv-digest` | prints the build-stage `ghcr.io/astral-sh/uv` index digest for review |
 | `make uv-lock-digest` | prints the lock-stage Python-enabled `uv` index digest for review |
 | `make host-venv` | `uv sync --frozen` on the host; creates or refreshes the host `.venv` from `uv.lock` |
-| `make infra-env` | `uv run --frozen python -m infra.env_gen` on the host; `"$VENV_PYTHON" -m infra.env_gen` inside sbx (uv would sync a project `.venv` in the mount); merge-only local infra secrets, written outside the worktree by default |
+| `make infra-env` | `uv run --frozen python -m infra.env_gen` on the host; `"$VENV_PYTHON" -m infra.env_gen` inside sbx only with an explicit `ENV_FILE` (uv would sync a project `.venv` in the mount); merge-only local infra secrets, written outside the worktree by default |
 | `make infra-up` / `infra-down` / `infra-reset` / `infra-logs` | Host-only Compose lifecycle for Garage, Postgres 18, and Lakekeeper; see `infra/README.md` |
 | `make infra-bootstrap-garage` | Host-only `uv run --frozen python -m infra.bootstrap_garage --env-file "$(INFRA_ENV_FILE)"`; idempotent Garage layout, buckets, scoped keys, and `landing` TTL |
 | `make infra-bootstrap-lakekeeper` | Host-only `uv run --frozen python -m infra.bootstrap_lakekeeper --env-file "$(INFRA_ENV_FILE)"`; idempotent Lakekeeper bootstrap and `warehouse` catalog registration; `LAKEKEEPER_BOOTSTRAP_ARGS=--sync-credential` rotates the stored key |
@@ -275,8 +275,8 @@ scan, lint, typecheck, and tests. Inside the sandbox it runs directly. On the
 host it delegates into the sandbox, so the checks always use the baked toolchain
 and never run natively on macOS. The guard compares the current content hash
 with `/etc/opencode/sandbox.hash` and fails fast when the working tree no longer
-matches the running image. CI builds the same image and runs the same targets on
-every PR and `main` push; see [`ci.md`](ci.md).
+matches the running image. The `Quality Gate` workflow builds the same image and
+runs the same targets on every PR and `main` push; see [`ci.md`](ci.md).
 
 `make secrets` scans the working tree and `make secrets-staged` scans the exact
 index payload. Both are sandbox-aware and pass `--config .betterleaks.toml`

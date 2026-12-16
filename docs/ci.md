@@ -7,7 +7,8 @@ doc_authority: fact
 The `Quality Gate` workflow (`.github/workflows/quality-gate.yml`) runs the same
 checks as the local pre-commit gate on every pull request and every push to
 `main`. A separate `Secrets` workflow scans commit history on the same events;
-see [Secrets history workflow](#secrets-history-workflow).
+see [Secrets history workflow](#secrets-history-workflow). Path-filtered
+`Producer CI` and `Infra CI` workflows run narrower checks; see below.
 
 ## Triggers and permissions
 
@@ -150,6 +151,19 @@ PRs never wait on a path-filtered required check.
   tests stay isolated from the global gate.
 - `make verify` validates the producer CLI wire output against the committed
   `contracts/property_transactions.schema.json` as a black-box subprocess check.
+
+## Infra CI
+
+`.github/workflows/infra-ci.yml` runs the live infrastructure tier on
+path-filtered pull requests and `main` pushes: `infra/**`,
+`src/canadian_buildings/lakehouse/**`, `src/canadian_buildings/env_file.py`,
+`ingestion/config/**`, `tests/infra/**`, `pyproject.toml`, `uv.lock`, `Makefile`,
+and the workflow itself. It creates the host `.venv` with `make host-venv`, maps
+`s3.local` to loopback in `/etc/hosts`, points `CANADIAN_BUILDINGS_ENV_FILE` at a
+runner-temp file, then runs `make infra-env`, `make infra-up`,
+`make infra-bootstrap`, and `make verify-infra`. On failure it uploads the
+`infra-ci-logs` artifact; teardown runs `make infra-down` on every outcome. The
+job uses `contents: read` and no repository secrets.
 
 ## Offline gate
 
