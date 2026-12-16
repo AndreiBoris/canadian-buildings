@@ -102,28 +102,55 @@ fill gaps in specific permit categories.
 
 | Archetype | Source split | Implementation | What it exercises |
 | --- | --- | --- | --- |
-| **1. Mutable state entities (CDC)** | Real replay plus synthetic stream | Unrolled municipal permit lifecycles (`APPLICATION_DATE` → `ISSUED_DATE` → `COMPLETED_DATE` plus `REVISION_NUM`) paired with synthetic `property_transactions` title states (`LISTED` → `CONDITIONAL` → `CLOSED` → `REGISTERED`). A `CLOSED` transfer has a configurable probability (for example, 20%) of queuing a follow-up synthetic permit on the same `odb_id` 15–60 simulated days later. | Incremental MERGE idempotency, late-arriving watermarks, SCD Type 2 ownership history, and temporal intervals for time-slider queries. |
+| **1. Mutable state entities (CDC)** | Real replay plus synthetic stream | Unrolled municipal permit lifecycles (`APPLICATION_DATE` → `ISSUED_DATE` → `COMPLETED_DATE` plus `REVISION_NUM`) paired with synthetic `property_transactions` title states (`LISTED` → `CONDITIONAL` → `CLOSED` → `REGISTERED`). | Incremental MERGE idempotency, late-arriving watermarks, SCD Type 2 ownership history, and temporal intervals for time-slider queries. |
 | **2. Nested event streams** | Synthetic stream | Real-time JSON `property_transactions` events with nested `grantors[]`, `grantees[]` (including ownership percentage splits), and `encumbrances[]` (mortgages, liens, easements), published through Redpanda. | Shift-left schema contracts, Dead-Letter Queues, and JSON unnesting with schema evolution. |
-| **3. Regulated identity records (PII)** | Two-track: real municipal plus synthetic | Real municipal permits contain sole-proprietor `BUILDER_NAME` and exact street addresses, scrubbed at Core entry. Synthetic `property_transactions` carry `pii: true` grantee fields (`full_name`, `email`, `phone`, `mailing_address`, `tax_roll_id`) confined to restricted ingestion and vault tables. | Tag-driven leak-prevention gates, tested with intentional CI and chaos leak fixtures, and OpenLineage-driven Iceberg positional deletes. |
+| **3. Regulated identity records (PII)** | Two-track: real municipal plus synthetic | Real municipal permits contain sole-proprietor `BUILDER_NAME` and exact street addresses, scrubbed at Core entry. Synthetic `property_transactions` carry the initial minimal PII surface: `owner_id`, `grantors[].name`, `grantees[].name`, and `grantees[].email`, confined to restricted ingestion and vault tables. `grantors[].name` is statically tagged `x-pii: true` alongside `owner_id`, `grantees[].name`, and `grantees[].email`, so all party names stay confined pre-wall. `phone`, `mailing_address`, and `tax_roll_id` are deferred to a later schema-migration exercise. | Tag-driven leak-prevention gates, tested with intentional CI and chaos leak fixtures, and OpenLineage-driven Iceberg positional deletes. |
 | **4. Linked unstructured payloads** | Real text plus optional synthetic notes | Scrubbed real municipal permit `DESCRIPTION` text paired with optional synthetic `deed_covenants_or_notes` (heritage easements, right-of-way restrictions), joined to `odb_id` and de-identified permit/building state. | Text chunking, PII redaction before embedding, hybrid RAG metadata filtering, and LLM-as-a-Judge quality gates. |
+
+Cross-archetype permit queueing (a `CLOSED` transfer queuing a follow-up
+synthetic permit on the same `odb_id` 15–60 simulated days later) is deferred to
+Phase 3, after the Core permit lifecycle exists.
 
 ### Provenance and local sizing
 
 Every ingestion contract requires provenance fields:
 
-- `_data_origin` — one of `real_seed`, `synthetic_stream`, `chaos_injected`;
-- `_batch_id`.
+- `_data_origin` — exactly one of `real`, `synthetic`, or `chaos`;
+- `_source_id` — the configured source identifier; it is the envelope field
+  (leading underscore), distinct from ODB's upstream `source_id` column and the
+  `source_id` key in `ingestion/config/`;
+- `_batch_id` — the deterministic batch/audit key.
+
+| `_data_origin` | `_source_id` examples | Notes |
+| --- | --- | --- |
+| `real` | `statcan_odb_v3_on`, `statcan_oda_v1_on`, `toronto_building_permits`, `brampton_building_permits`, `kitchener_building_permits` | Runtime real data; never committed. |
+| `synthetic` | `producer_stream`, `producer_backfill`, `synthetic_fixture` | Synthetic stream, backfill, and fixtures. |
+| `chaos` | `chaos_injector` | Requires `_chaos_mode`; forbidden otherwise. |
+
+Toronto Active and Cleared are two feeds under the single
+`toronto_building_permits` source ID; `_source_url` distinguishes the resource.
+Track A also carries `_ingested_at`, `_source_url`, and a nullable `_city`
+(null for StatCan). `_chaos_mode` is required when `_data_origin` is `chaos` and
+must be absent otherwise.
 
 Real and synthetic records stay auditable across OpenLineage and filterable in
 downstream queries.
+
+**Phase 0 → Phase 2 migration:** the Phase 0 producer and pre-Phase-2 docs
+use transitional labels (`real_seed`/`real_data`, `synthetic_stream`,
+`synthetic_fixture`, `chaos_injected`). Phase 2 updates `producer/`, Pydantic
+models, and fixtures directly to emit the three values above (with
+`_source_id`); the gateway strictly validates that three-value contract without
+legacy remapping.
 
 Sizing targets:
 
 - **Rapid Dev & Chaos Mode** — 1–2 GB initial seed through a PyArrow Zstd
   Parquet backfill, then a 10k–50k rows/hour trickle.
-- **Burn-In Mode** — 10–25 GB seed with a configurable simulated clock
-  (`--time-scale 60x`) to exercise partition pruning, Iceberg compaction, and
-  drift in hours rather than weeks.
+- **Burn-In Mode (Phase 7 target)** — 10–25 GB seed with a configurable
+  simulated clock (`--time-scale 60x`) to exercise partition pruning, Iceberg
+  compaction, and drift in hours rather than weeks. This is not a Phase 2
+  capability.
 
 ## 3. Cross-phase engineering rules
 
@@ -144,21 +171,27 @@ tier where the behavior can be exercised.
 
 ### Compose profiles
 
-`infra/docker-compose.yml` keeps the base stack unprofiled and uses profiles
-only for optional services:
+Phase 2 organizes `infra/docker-compose.yml` into logical profiles:
 
-- **base (no profile)** — Garage, Postgres 18, and Lakekeeper.
-  `docker compose up -d` starts them; Phase 1 stays under roughly 400 MB idle
-  RAM.
+- **`storage`** — Garage, Postgres 18, Lakekeeper, and the migrate container.
+  This is the Phase 1 stack; Phase 2 wraps those services in the `storage`
+  profile.
 - **`streaming`** — Redpanda, added in Phase 2.
-  `docker compose --profile streaming up -d` starts the base stack plus
-  Redpanda.
 - **`lineage`** — Marquez (API and web UI), added in Phase 4. Dagster is not
   containerized; it runs from the host `.venv`.
 
+`make infra-up`, `make infra-bootstrap`, and `make verify-infra` take
+space-separated profile selection via `INFRA_PROFILES`, defaulting to the
+active stack (`INFRA_PROFILES ?= storage streaming` in Phase 2), and an
+optional space-separated `SERVICES` subset. Narrow the stack with
+`INFRA_PROFILES=storage` or `SERVICES="garage postgres"`. `make infra-down` and
+`make infra-reset` always tear down every profile, regardless of
+`INFRA_PROFILES`/`SERVICES`; `infra-reset` also removes named volumes.
+
 All services use pinned image tags, `127.0.0.1:` loopback bindings, and
 idempotent Python bootstrappers under `infra/`. Bootstrappers are never shell
-scripts. `src/canadian_buildings/` never imports `infra/`.
+scripts. `src/canadian_buildings/` never imports `infra/`. The operational
+runbook is [`infra/README.md`](../infra/README.md).
 
 ### Shared client factory and scoped keys
 
@@ -168,9 +201,13 @@ configuration.
 
 | Phase / consumer | Scoped keys | Notes |
 | --- | --- | --- |
-| Phase 2 Track A (municipal and StatCan) | `landing_rw` and `warehouse_rw` | `landing_rw` for raw objects, `warehouse_rw` for raw Iceberg tables. |
-| Phase 2 Track B (Redpanda consumer) and Phase 3 (SQLMesh/DuckDB) | `warehouse_rw` | No landing or serving access. |
+| Phase 2 Track A — bulk static archives (StatCan ODB/ODA, Toronto CSV) | `landing_rw` and `warehouse_rw` | `landing_rw` caches the archive; the same Track A loader writes raw Iceberg with `warehouse_rw`. |
+| Phase 2 Track A — paginated ArcGIS REST (Brampton, Kitchener) | `warehouse_rw` | Direct `dlt` writes to `ingest_municipal.*`; no landing object. |
+| Phase 2 Track B (consumer) and Phase 3 (SQLMesh/DuckDB) | `warehouse_rw` | No landing or serving access. |
 | Phase 6 (LanceDB) and Phase 7 (`.pmtiles`) | `serving_rw` for writes, `warehouse_rw` for reads | LanceDB's Rust `object_store` also needs `AWS_ALLOW_HTTP=true`, path-style access, and region `garage` from the shared settings. |
+
+`RUNTIME_ROLES` defines only `landing_rw`, `warehouse_rw`, and `serving_rw`;
+bulk archive loading holds both `landing_rw` and `warehouse_rw`.
 
 ### Where `pii: true` tags live
 
@@ -178,19 +215,35 @@ Lakekeeper and Iceberg REST do not provide Unity-Catalog-style native column
 tag objects. Column-level `pii: true` tags therefore live in three places, in
 order:
 
-1. Git JSON/YAML contracts;
-2. Iceberg table properties;
+1. Pydantic contract models in `src/canadian_buildings/` (the reusable
+   validation gateway lives under `src/canadian_buildings/contracts/`),
+   exported by `make contracts` to committed `contracts/*.schema.json` with
+   `x-pii: true`;
+2. Iceberg table properties (`pii: true`);
 3. OpenLineage dataset facets in Marquez.
 
 The handoff is split by phase:
 
-1. **Phase 2** writes `pii: true` from the Git contract into **Iceberg table
-   properties**.
+1. **Phase 2** writes `pii: true` from the Pydantic contract metadata into
+   **Iceberg table properties**.
 2. **Phase 4** emits those properties as **OpenLineage dataset facets** into
    Marquez.
 3. **Phase 5** queries the Marquez facets to drive erasure.
 
-Phase 2 must not invent a separate tag store.
+Phase 2 must not invent a separate tag store. `x-pii: true` is the JSON Schema
+annotation; `pii: true` is the Iceberg/OpenLineage tag written from it.
+
+### Contract and config layout
+
+- Runtime ingestion and contract code lives under `src/canadian_buildings/`
+  (`ingest/` for adapters and the Track B consumer, `contracts/` for the shared
+  validation gateway).
+- `ingestion/config/` is YAML-only:
+  [`http_defaults.yaml`](../ingestion/config/http_defaults.yaml),
+  [`federal_sources.yaml`](../ingestion/config/federal_sources.yaml), and
+  [`cities.yaml`](../ingestion/config/cities.yaml).
+- Pydantic models are the single source of truth. `make contracts` regenerates
+  the committed `contracts/*.schema.json`; do not hand-edit those files.
 
 ## 4. Phase 0 — Repository hygiene, city discovery, and dev bootstrap
 
@@ -207,8 +260,10 @@ slated for extraction into its own repository.
 
 ### Build
 
-- Keep `contracts/`, `ingestion/`, `sqlmesh/`, `orchestration/`, `rag_eval/`,
-  and `infra/` in one repository so cross-layer PRs stay atomic.
+- Keep `contracts/`, `ingestion/config/`, `sqlmesh/`, `orchestration/`,
+  `rag_eval/`, and `infra/` in one repository so cross-layer PRs stay atomic.
+  Runtime ingestion and contract code lives under `src/canadian_buildings/`
+  (`ingest/`, `contracts/`); `ingestion/config/` is YAML-only.
 - Isolate the synthetic generator and `chaos.py` inside a top-level
   `producer/` directory with dedicated GitHub Actions path filters
   (`paths: ['producer/**']`).
@@ -229,13 +284,15 @@ slated for extraction into its own repository.
 - Configure `cities.yaml` with `APP_USER_AGENT`, 0.5–1 s pagination rate
   limits, exponential backoff, ETag/Last-Modified caching, per-city fault
   isolation, and licence metadata (`license_name`, `license_url`,
-  `attribution_text`) that flows into the `dim_data_sources` Iceberg table.
+  `attribution_text`) that flows into the Phase 3
+  `mart_analytics.dim_data_sources` materialization.
 
 ### Interfaces and dependencies
 
 Phase 0 produces the config models, generated JSON Schemas, offline fixtures,
-and producer contract that every later phase consumes. It has no runtime
-dependency on the storage or compute stack.
+and producer contract that every later phase consumes. Pydantic models are the
+source of truth; `make contracts` regenerates the committed JSON Schemas. Phase
+0 has no runtime dependency on the storage or compute stack.
 
 ### Exit criteria
 
@@ -273,9 +330,10 @@ runbook is [`infra/README.md`](../infra/README.md).
   detection.
 - Partition Garage into three buckets with separate lifecycle
   responsibilities:
-    - **`landing`** (no Iceberg) — ephemeral raw municipal CSV, JSON, and GPKG
-      downloads with a 30-day S3 lifecycle expiration rule using Garage's
-      `<Filter>` XML syntax.
+    - **`landing`** (no Iceberg) — bulk static archives and raw downloads
+      (StatCan ODB/ODA, Toronto CSV, JSON, GPKG) cached with
+      `ETag`/`Last-Modified` and a 30-day S3 lifecycle expiration rule using
+      Garage's `<Filter>` XML syntax.
     - **`warehouse`** (Iceberg and Lakekeeper only) — zero bucket-level TTLs.
       All tabular datasets communicate through the Lakekeeper REST API,
       committing atomic Iceberg snapshots with ACID transactions, time travel,
@@ -303,14 +361,16 @@ runbook is [`infra/README.md`](../infra/README.md).
 The S3 endpoint, Lakekeeper REST endpoint, and Postgres roles are the shared
 interfaces for all later phases. The host `.venv` (`make host-venv`) runs the
 bootstraps and live tier; the `sbx` `/opt/venv` runs the offline gate. Phase 1
-uses the unprofiled base Compose stack and stays under roughly 400 MB idle RAM.
+landed the same services that Phase 2 wraps in the `storage` profile and stays
+under roughly 400 MB idle RAM.
 
 ### Exit criteria
 
 All Phase 1 exit criteria are met:
 
-- `docker compose up -d` brings Garage, Postgres 18, and Lakekeeper to a
-  healthy state.
+- `make infra-up` brings Garage, Postgres 18, and Lakekeeper to a healthy
+  state. Phase 2 keeps this behavior under `make infra-up` and wraps those
+  services in the `storage` profile with `INFRA_PROFILES`/`SERVICES` options.
 - A PyIceberg smoke test creates a namespace and table, commits rows, and reads
   snapshot metadata back through Lakekeeper.
 - DuckDB reads the same table through the Iceberg REST extension, proving the
@@ -329,9 +389,11 @@ object storage with a config-only path to SeaweedFS or cloud S3 later.
 
 ### Stack
 
-Python and dlt municipal adapters (static archive, CKAN, ArcGIS), Redpanda
-(`--memory 512M`), declarative data contracts (YAML and JSON Schema), and a
-quarantine/DLQ Iceberg table.
+Python 3.14 and Apache 2.0 OSS `dlt` municipal adapters (bulk static archive,
+CKAN static CSV, ArcGIS REST), Redpanda (`--memory 512M`), Pydantic contracts
+exported to JSON Schema, and a quarantine/DLQ Iceberg table. `dlt` is the OSS
+package only, never the commercially licensed dltHub standalone `iceberg`
+destination toolkit.
 
 ### Build
 
@@ -340,42 +402,80 @@ Split ingestion strictly by producer ownership.
 **Track A — external municipal and StatCan feeds (batch, raw,
 schema-on-read).** Adapters handle protocol transport, rate limiting, and
 pagination only. They perform zero column renaming and zero business logic.
-Raw responses land in `landing/`, and per-city raw Iceberg tables
-(`ingest_municipal.<city>_permits_raw`, plus `csduid`-filtered ODB and ODA
-tables) load append-only with schema evolution enabled. Each row carries the
-metadata envelope `_ingested_at`, `_source_url`, `_batch_id`, `_city`, and
-`_data_origin`.
+`dlt` uses `naming="direct"` and append-only writes with schema evolution
+enabled. The transport split is:
 
-**Track B — internal `property_transactions` stream (real-time shift-left
-through Redpanda).** The `producer/` generator publishes nested JSON events
-into Redpanda. `--mode backfill` writes Parquet for the initial historical
-seed; `--mode stream` publishes live JSON ticks. The consumer loads the
-versioned Git data contract, which defines schema types, semantic assertions
-(for example, `sale_price_cad >= 0`), and `pii: true` tags.
+- **Bulk static archives** — StatCan ODB/ODA and Toronto Active/Cleared CSV
+  download with conditional `ETag`/`Last-Modified`, cache in `landing/`
+  (`landing_rw`), then load raw Iceberg with `warehouse_rw`.
+- **Paginated REST** — Brampton and Kitchener ArcGIS pages write directly via
+  `dlt` into `ingest_municipal.*` with `warehouse_rw`; there is no per-page
+  landing object.
 
-- **Pass path** — validated events commit directly to the typed
-  `ingest_transactions.property_transactions` table, with `pii: true` tags
-  written into Iceberg table properties.
-- **Fail path** — contract violations are wrapped in an error-envelope JSON
-  and routed to `ingest_transactions.dlq_property_transactions` without
-  halting the stream.
+Raw tables are `ingest_municipal.<city>_permits_raw`,
+`ingest_municipal.statcan_odb_raw`, and `ingest_municipal.statcan_oda_raw`.
+ODB unions all Ontario shards before `csduid` filtering; raw `id` remains `id`
+and is aliased to `odb_id` in Phase 3; the upstream `source_id` column is
+preserved and is distinct from the `_source_id` envelope. ODB geometry is stored
+as `geom_wkt` WKT text (`MULTIPOLYGON Z`, EPSG:3347), converted with a Python
+GIS dependency pinned in `uv.lock` rather than a runtime DuckDB `spatial`
+extension download. Each row carries `_ingested_at`, `_source_url`,
+`_source_id`, `_batch_id`, `_city`, and `_data_origin`. Raw writes are
+at-least-once and append-only; Phase 3 dedups and performs idempotent `MERGE`.
+A per-city failure must not abort other cities (`fault_isolation`).
 
-The PII tag placement rule from section 3 applies here: tags move from the Git
-contract to Iceberg table properties to OpenLineage facets.
+**Track B — internal `property_transactions` stream (shift-left through
+Redpanda).** `producer/` stays strictly isolated
+(`ALLOWED_IMPORTS["producer"] = frozenset()`). `--mode backfill` writes raw
+Zstd Parquet files for the historical seed; `--mode stream` publishes raw JSON
+events to Redpanda, including `--chaos bad-schema` payloads. The Track B
+consumer under `src/canadian_buildings/ingest/` reads both the Redpanda stream
+and the backfill Parquet and routes both through the shared validation gateway
+under `src/canadian_buildings/contracts/`. It commits valid rows to
+`ingest_transactions.property_transactions` and invalid rows to
+`ingest_transactions.dlq_property_transactions` without halting.
 
-Scoped keys: Track A uses `landing_rw` and `warehouse_rw`; Track B uses
-`warehouse_rw` only.
+The gateway validates against the Pydantic contract. `make contracts` exports
+that model to `contracts/*.schema.json`, and the model is the single source of
+truth. `x-pii: true` is declared with
+`Field(json_schema_extra={"x-pii": True})` and
+written into Iceberg table properties as `pii: true`; there is no separate tag
+store. Semantic constraints cover `sale_price_cad >= 0`,
+`0 < ownership_pct <= 100`, and grantee ownership-split sum validation through
+`@model_validator`.
+
+The initial PII surface is `owner_id`, `grantors[].name`, `grantees[].name`,
+and `grantees[].email`. All four are statically tagged `x-pii: true`; static
+column-level tags cannot toggle per row, so every party name stays confined
+pre-wall. `phone`, `mailing_address`, and `tax_roll_id` are deferred to a later
+schema-migration exercise.
+
+The PII tag placement rule from section 3 applies here: tags move from the
+Pydantic contract to Iceberg table properties to OpenLineage facets.
+
+Scoped keys: bulk Track A uses `landing_rw` and `warehouse_rw`; direct ArcGIS
+Track A and Track B use `warehouse_rw` only.
+
+**Feasibility spike before cutting Track A tickets.** Run the Phase 2 spike in
+section 12: Apache 2.0 OSS `dlt` on Python 3.14 against Lakekeeper/Garage, with
+`naming="direct"`, schema evolution, and DuckDB read-back. See section 12 for
+the pass/fail and fallback.
 
 ### Interfaces and dependencies
 
 Track A depends on the Phase 0 city config and fixtures. Track B depends on
 the `property_transactions` contract and the Phase 0 producer. Both depend on
-the Phase 1 landing and warehouse buckets. The `streaming` Compose profile is
-enabled with `docker compose --profile streaming up -d`, which starts the
-unprofiled base stack plus Redpanda.
+the Phase 1 landing and warehouse buckets. The `streaming` profile is enabled
+with `make infra-up INFRA_PROFILES="storage streaming"`; `INFRA_PROFILES`
+defaults to the active stack and can be narrowed with `INFRA_PROFILES=storage`
+or `SERVICES=...`.
 
 ### Exit criteria
 
+- The `dlt` + Python 3.14 + Lakekeeper spike is documented with its pass/fail
+  result and fallback.
+- Track A raw tables use `naming="direct"` and
+  `statcan_odb_raw.geom_wkt` is present and readable as WKT text.
 - Nested `property_transactions` events exercise unannounced schema breaks and
   land in the DLQ without stopping ingestion.
 - Raw multi-city permit schemas prove that portal quirks never drop historical
@@ -403,7 +503,9 @@ SQLMesh, and GitHub Actions CI.
 - **ODA-first spatial resolution.** Permits without native coordinates join
   StatCan ODA on normalized street components to obtain `(lon, lat)` points.
   Feeds with native geometry pass straight through. Points reproject to
-  EPSG:3347 with `ST_Transform` and join ODB polygons using
+  EPSG:3347 with `ST_Transform`; ODB raw geometry is parsed with
+  `ST_GeomFromText(geom_wkt)` and `ST_Force2D` for 2D outputs, reserving CRS
+  strings for `ST_Transform`. Join ODB polygons using
   `ST_Contains(odb.geom, pt)`, with a 15 m `ST_DWithin` proximity fallback.
   Record `_match_method` (`spatial_contains`, `spatial_buffer_15m`,
   `unmatched_greenfield`) and derive `footprint_m2 = ST_Area(geom)`.
@@ -413,9 +515,14 @@ SQLMesh, and GitHub Actions CI.
   explicit `valid_from`/`valid_to` and `application_date` → `completed_date`
   intervals for time-slider scrubbing), and
   `core_spatial.dim_ownership_history` (de-identified through
-  `owner_entity_sk`). Keep the initial `mart_analytics` views (municipal, ward,
-  and CSD rollups; redevelopment and flip velocity; capital improvement ratio)
-  as virtual SQLMesh VIEWs unless latency requires caching.
+  `owner_entity_sk`). Materialize `mart_analytics.dim_data_sources` in Phase 3
+  from the Phase 0 licence/attribution config; keep the other initial
+  `mart_analytics` views (municipal, ward, and CSD rollups; redevelopment and
+  flip velocity; capital improvement ratio) as virtual SQLMesh VIEWs unless
+  latency requires caching.
+- **Deferred cross-archetype permit queueing.** A `CLOSED` transfer may queue a
+  follow-up synthetic permit on the same `odb_id` 15–60 simulated days later;
+  implement this in Phase 3 after the Core permit lifecycle exists.
 - **Zero-copy virtual CI/CD.** On every pull request, GitHub Actions uses
   SQLMesh's AST parser to create a Virtual Data Environment. It materializes
   only modified models, points unmodified upstream tables at production
@@ -440,6 +547,9 @@ on the Phase 0 contracts and fixtures.
 
 - The feasibility spike is documented, including the chosen write path.
 - Staging and Core models pass SQL unit tests on synthetic fixtures.
+- `mart_analytics.dim_data_sources` is materialized from the Phase 0 config.
+- The deferred permit-queueing simulation is implemented after the Core permit
+  lifecycle exists.
 - The virtual environment produces a dev-versus-prod diff without copying
   unmodified upstream tables.
 - The privacy assertions that guard the Core boundary pass, and an intentional
@@ -465,9 +575,11 @@ Dagster (`dagster dev`) and OpenLineage feeding Marquez.
   sourced from Iceberg table properties.
 - Schedule periodic Iceberg maintenance assets on the `warehouse` bucket:
   small-file compaction (`rewrite_data_files`) and snapshot expiration.
-- Add the `lineage` Compose profile for Marquez (API and web UI). Run
-  `dagster dev` from the host `.venv`, pointed at `127.0.0.1:5432/dagster_db`
-  and the Marquez API at `127.0.0.1:5000`.
+- Add the `lineage` Compose profile for Marquez (API and web UI). Enable it with
+  `make infra-up INFRA_PROFILES="storage streaming lineage"` (or add `lineage`
+  to the active `INFRA_PROFILES` list). Run `dagster dev` from the host `.venv`,
+  pointed at `127.0.0.1:5432/dagster_db` and the Marquez API at
+  `127.0.0.1:5000`.
 - Verify on first boot that Marquez's bundled Flyway 8.5.13 and Postgres JDBC
   driver accept Postgres 18. The explicit `OWNER` role on `marquez_db` solves
   the Postgres 15+ public-schema permission break; the Flyway check is a
@@ -618,6 +730,9 @@ plus a `.pmtiles` stretch goal).
       rejects LanceDB alias promotion.
     - `--gdpr-erase` — trigger OpenLineage-guided positional deletes for a
       synthetic `owner_id` across every `pii: true`-tagged table.
+- **Burn-in mode (`--time-scale 60x`).** Deferred from Phase 2: run the
+  10–25 GB seed with a simulated clock to exercise partition pruning, Iceberg
+  compaction, and drift in hours rather than weeks.
 - **Map evolution.**
     - **v1 target** — municipal, ward, and CSD rollups plus time-grain rollups,
       and de-identified building and permit lifecycle marts. These drive the
@@ -645,12 +760,43 @@ Phase 4, and the serving bucket from Phase 1. The chaos flags exercise Phases
 - The semantic layer answers aggregated area and timeline queries through MCP.
 - `system_finops` is populated from real run events.
 - All five chaos flags produce the expected observable failure and recovery.
+- Burn-in mode (`--time-scale 60x`) completes against the full stack.
 - The v1 marts feed the initial map and attribution footer.
 
 **Why this order:** it consumes a stable Core, a working lineage spine, and
 proven privacy and evaluation gates.
 
 ## 12. Technical watch-outs
+
+### Phase 2: dlt, Python 3.14, and Lakekeeper
+
+Track A assumes Apache 2.0 OSS `dlt` runs on the locked Python 3.14
+interpreter and can write Iceberg through Lakekeeper/Garage. The licensing
+boundary is explicit: use the Apache 2.0 OSS package only, never the
+commercially licensed dltHub standalone `iceberg` destination toolkit.
+
+Run a Low-effort feasibility spike before cutting Track A tickets. Compare:
+
+1. OSS `dlt` `filesystem(table_format="iceberg")` against Lakekeeper/Garage.
+2. A thin custom `@dlt.destination` backed by `get_iceberg_catalog()` from
+   `src/canadian_buildings/lakehouse/`.
+
+Both candidates must use `warehouse_rw`, `naming="direct"`, schema evolution,
+and a DuckDB read-back. Pass only if one path works on Python 3.14 with the
+locked environment and preserves source column names. If neither path works,
+fall back to `dlt` for transport only and commit raw Iceberg with
+PyIceberg/Arrow, or stage Parquet locally / in `landing/` and append it into
+`warehouse/` via PyIceberg/Arrow (never registering `landing/` object paths in
+Iceberg metadata, since `landing/` has a 30-day TTL and `warehouse_rw` has no
+landing access).
+
+ODB GPKG → `geom_wkt` conversion uses a Python GIS dependency pinned in
+`uv.lock` so `/opt/venv` stays offline and hermetic; do not rely on a runtime
+DuckDB `spatial` extension download. `dlt` is not currently a dependency.
+Adding it is a reviewed `pyproject.toml`/`uv.lock` change and `make lock`; the
+sandbox never installs packages at runtime. The spike excludes full-volume
+throughput benchmarking (handled in the StatCan adapter and Phase 7 burn-in)
+and DuckDB spatial extension verification (Phase 3).
 
 ### Phase 3: SQLMesh, DuckDB, and Lakekeeper
 
