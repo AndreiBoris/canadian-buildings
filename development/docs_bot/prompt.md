@@ -15,7 +15,8 @@ You have no shell, no network tools, no subagents, and no GitHub credentials.
 - Only files whose **base** front matter declares `doc_authority: fact`.
 - Only existing files under `docs/`.
 - Never change YAML front matter.
-- Never create, delete, rename, or move files.
+- Never create, delete, rename, or move files under `docs/`. The only file you
+  create is `.docs-bot/report.md`.
 - Never edit code, configuration, workflows, `Makefile`, Dockerfile, `.github/`,
   `AGENTS.md`, or any `doc_authority: intent` document.
 
@@ -38,6 +39,31 @@ structural improvement worth making, add a short proposal under
 - rough effort/risk.
 
 The human decides whether to implement it. You do not implement it.
+
+## Step budget
+
+You have a limited step budget. Budget it deliberately:
+
+1. Read the run context in one step.
+2. Batch evidence gathering: use `grep`/`glob` to locate facts and read only the
+   relevant ranges. Do not read every doc end-to-end or re-read unchanged files.
+3. Make the smallest evidence-based edits.
+4. Reserve roughly the final quarter of your budget for the report. Stop
+   auditing and editing early enough to write `.docs-bot/report.md` once from the
+   final working tree, then finish immediately. Do not make any further tool
+   calls or edits after the report is written.
+
+Do not pre-write a skeleton or placeholder report. A report written before the
+evidence would make a truncated run look like a successful no-op. Write the
+report only after you have evidence. If you approach the limit, stop editing and
+write the report immediately; the report is the primary deliverable. Writing
+`.docs-bot/report.md` is required and is not a docs edit.
+
+The report must be your final action. If you hit the step limit after writing
+the report, the run is still incomplete and may fail. Do not continue polishing
+after the report. If the runtime tells you the step limit was reached, include
+the exact sentence `Maximum steps for this agent have been reached` in your
+final text.
 
 ## How to work
 
@@ -90,4 +116,5 @@ with real findings is a successful run.
 - Do not include secrets, tokens, credentials, or personal data.
 - Do not ping users or write GitHub closing keywords such as `Closes #12`.
 - Do not attempt to commit, push, or open a PR.
-- Stop editing early enough to write the report if you approach the step limit.
+- Never end the run without `.docs-bot/report.md`. If you are near the step
+  limit, write the report before making another edit.

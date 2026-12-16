@@ -22,6 +22,7 @@ env:
   DOCS_BOT_LOOKBACK: ${{ vars.DOCS_BOT_LOOKBACK || '36 hours' }}
   DOCS_BOT_BRANCH: ${{ vars.DOCS_BOT_BRANCH || 'ai/docs-sync' }}
   DOCS_BOT_MODE: ${{ vars.DOCS_BOT_MODE || 'pr' }}
+  DOCS_BOT_STEPS: ${{ vars.DOCS_BOT_STEPS || '60' }}
 
 jobs:
   preflight:
@@ -60,6 +61,10 @@ jobs:
           fi
           if [[ ! "$DOCS_BOT_MODEL" =~ ^openrouter/[^#]+(#.+)?$ ]]; then
             echo "::error::DOCS_BOT_MODEL must be an openrouter/... model"
+            exit 1
+          fi
+          if [[ ! "$DOCS_BOT_STEPS" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::DOCS_BOT_STEPS must be a positive integer"
             exit 1
           fi
           if [ "$OPENROUTER_KEY_PRESENT" != "true" ]; then
@@ -114,7 +119,7 @@ jobs:
     needs: preflight
     if: ${{ needs.preflight.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -138,13 +143,22 @@ jobs:
           rsync -a --exclude=.git --exclude=.docs-bot \
             "$GITHUB_WORKSPACE/" "$RUNNER_TEMP/agent-work/"
 
+      - name: Render OpenCode config
+        run: |-
+          set -euo pipefail
+          jq --argjson steps "$DOCS_BOT_STEPS" \
+            '.agents["docs-sync"].steps = $steps' \
+            development/docs_bot/opencode.json > "$RUNNER_TEMP/opencode.json"
+          jq -e --argjson steps "$DOCS_BOT_STEPS" \
+            '.agents["docs-sync"].steps == $steps' "$RUNNER_TEMP/opencode.json" > /dev/null
+
       - name: Validate OpenCode config
         run: |-
           set -euo pipefail
           docker run --rm --network none \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp \
-            -v "$GITHUB_WORKSPACE/development/docs_bot/opencode.json:/etc/opencode/opencode.json:ro" \
+            -v "$RUNNER_TEMP/opencode.json:/etc/opencode/opencode.json:ro" \
             --entrypoint opencode \
             "$DOCS_BOT_IMAGE" \
             --standalone debug agents > "$RUNNER_TEMP/agents.json"
@@ -188,12 +202,13 @@ jobs:
           } > "$RUNNER_TEMP/docs-bot-prompt.md"
 
       - name: Run docs sync agent
+        id: agent
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_DOCS_BOT_KEY }}
         run: |-
           set -euo pipefail
           base_short="$(git rev-parse --short HEAD)"
-          timeout --kill-after=30s 12m docker run --rm \
+          timeout --kill-after=30s 20m docker run --rm \
             --user "$(id -u):$(id -g)" \
             --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,size=512m \
@@ -212,13 +227,25 @@ jobs:
             -e CI=true \
             -v "$RUNNER_TEMP/agent-work:/workspace" \
             -w /workspace \
-            -v "$GITHUB_WORKSPACE/development/docs_bot/opencode.json:/etc/opencode/opencode.json:ro" \
+            -v "$RUNNER_TEMP/opencode.json:/etc/opencode/opencode.json:ro" \
             --entrypoint opencode \
             "$DOCS_BOT_IMAGE" \
             run --standalone --agent docs-sync --model "$DOCS_BOT_MODEL" \
               --archived --format json --title "docs-sync $base_short" \
               "$(cat "$RUNNER_TEMP/docs-bot-prompt.md")" \
             > "$RUNNER_TEMP/agent-output.jsonl" 2> "$RUNNER_TEMP/agent-stderr.log"
+
+      # OpenCode exits 0 at its step limit, so fail here before publish can
+      # misreport a missing or stale report as a gatekeeper violation.
+      - name: Require agent report
+        if: ${{ !cancelled() && steps.agent.outcome != 'skipped' }}
+        run: |-
+          set -euo pipefail
+          PYTHONPATH=development python3 -m docs_bot.agent_guard \
+            --report "$RUNNER_TEMP/agent-work/.docs-bot/report.md" \
+            --agent-output "$RUNNER_TEMP/agent-output.jsonl" \
+            --agent-stderr "$RUNNER_TEMP/agent-stderr.log" \
+            --max-steps "$DOCS_BOT_STEPS"
 
       - name: Package artifact
         if: ${{ !cancelled() }}
@@ -276,6 +303,7 @@ jobs:
             -C "$RUNNER_TEMP/agent-work"
 
       - name: Gatekeeper check
+        id: gatekeeper
         env:
           DOCS_BOT_MAX_FILES: ${{ vars.DOCS_BOT_MAX_FILES }}
           DOCS_BOT_MAX_ADDED: ${{ vars.DOCS_BOT_MAX_ADDED }}
@@ -288,7 +316,17 @@ jobs:
           PYTHONPATH=development python3 -m docs_bot.gatekeeper check \
             --base "$GITHUB_WORKSPACE" \
             --candidate "$RUNNER_TEMP/agent-work" \
-            --json-out "$RUNNER_TEMP/gate.json"
+            --json-out "$RUNNER_TEMP/gate.json" \
+            --github-annotations
+
+      - name: Upload gate result
+        if: ${{ failure() && steps.gatekeeper.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-bot-gate
+          path: ${{ runner.temp }}/gate.json
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Scan agent report
         run: |-
