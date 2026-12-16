@@ -44,3 +44,10 @@ logs/
 .coverage.*
 coverage.xml
 htmlcov/
+
+# macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
