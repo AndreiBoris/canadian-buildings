@@ -158,6 +158,11 @@ def read_text(path: Path) -> str:
     return path.read_bytes().decode("utf-8")
 
 
+def _annotation(message: str) -> str:
+    """Escape GitHub workflow-command control characters."""
+    return message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
 def split_front_matter(text: str) -> tuple[str | None, str]:
     """Split a leading YAML front-matter block from the document body."""
     lines = text.splitlines()
@@ -442,6 +447,11 @@ def _build_parser() -> argparse.ArgumentParser:
     check.add_argument("--base", required=True, type=Path)
     check.add_argument("--candidate", required=True, type=Path)
     check.add_argument("--json-out", type=Path)
+    check.add_argument(
+        "--github-annotations",
+        action="store_true",
+        help="emit GitHub Actions ::error:: annotations for violations",
+    )
 
     apply_parser = subparsers.add_parser(
         "apply", help="copy the validated files into the base checkout"
@@ -467,7 +477,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.json_out:
                 args.json_out.write_text(rendered + "\n", encoding="utf-8")
             for violation in result.violations:
-                print(f"error: {violation}", file=sys.stderr)
+                prefix = "::error::" if args.github_annotations else "error: "
+                print(f"{prefix}{_annotation(violation)}", file=sys.stderr)
             return 0 if result.ok else 1
 
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
@@ -478,7 +489,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"applied {path}")
         return 0
     except (GateError, OSError, json.JSONDecodeError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        prefix = "::error::" if getattr(args, "github_annotations", False) else "error: "
+        print(f"{prefix}{_annotation(str(exc))}", file=sys.stderr)
         return 2
 
 

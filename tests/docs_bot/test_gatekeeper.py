@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -9,8 +10,10 @@ import pytest
 from docs_bot.gatekeeper import (
     GateError,
     Limits,
+    _annotation,
     apply_manifest,
     check_tree,
+    main,
 )
 
 REPORT = """## Summary
@@ -352,3 +355,66 @@ def test_apply_refuses_failed_manifest(tmp_path: Path) -> None:
 
     with pytest.raises(GateError):
         apply_manifest(base, candidate, {"ok": False, "files": []})
+
+
+def test_annotation_escapes_workflow_command_characters() -> None:
+    assert _annotation("a\nb%c\rd") == "a%0Ab%25c%0Dd"
+
+
+def test_github_annotations_are_emitted_for_violations(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = _make_base(tmp_path)
+    candidate = _copy_candidate(base, tmp_path)
+    intent = candidate / "docs" / "intent.md"
+    intent.write_text(intent.read_text() + "\nChanged.\n", encoding="utf-8")
+    gate_json = tmp_path / "gate.json"
+
+    code = main(
+        [
+            "check",
+            "--base",
+            str(base),
+            "--candidate",
+            str(candidate),
+            "--json-out",
+            str(gate_json),
+            "--github-annotations",
+        ]
+    )
+
+    assert code == 1
+    lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert lines
+    assert all(line.startswith("::error::") for line in lines)
+    assert any("docs/intent.md" in line for line in lines)
+    payload = json.loads(gate_json.read_text(encoding="utf-8"))
+    assert payload["ok"] is False
+    assert payload["violations"]
+
+
+def test_default_gatekeeper_output_is_not_github_annotated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = _make_base(tmp_path)
+    candidate = _copy_candidate(base, tmp_path)
+    intent = candidate / "docs" / "intent.md"
+    intent.write_text(intent.read_text() + "\nChanged.\n", encoding="utf-8")
+    gate_json = tmp_path / "gate.json"
+
+    code = main(
+        [
+            "check",
+            "--base",
+            str(base),
+            "--candidate",
+            str(candidate),
+            "--json-out",
+            str(gate_json),
+        ]
+    )
+
+    assert code == 1
+    err = capsys.readouterr().err
+    assert "::error::" not in err
+    assert "error: docs/intent.md" in err

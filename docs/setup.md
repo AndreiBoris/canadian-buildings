@@ -67,6 +67,7 @@ Set under Settings → Secrets and variables → Actions → Variables:
 | `DOCS_BOT_MODEL` | an `openrouter/...` model; omit to use the repo default |
 | `DOCS_BOT_LOOKBACK` | `36 hours` (default) |
 | `DOCS_BOT_BRANCH` | `ai/docs-sync` (default) |
+| `DOCS_BOT_STEPS` | `60` (optional; positive integer) |
 | `DOCS_BOT_MAX_FILES` | `10` (optional) |
 | `DOCS_BOT_MAX_ADDED` | `300` (optional) |
 | `DOCS_BOT_MAX_DELETED` | `150` (optional) |

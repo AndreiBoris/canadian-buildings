@@ -23,7 +23,7 @@ The workflow has three jobs:
 | Job | Access | What it does |
 | --- | --- | --- |
 | `preflight` | `contents: read` | Validates configuration and skips when there are no non-doc commits. |
-| `agent` | `contents: read` | Builds the trusted image from the base commit, copies the repo without `.git`, runs OpenCode with only the OpenRouter key, and uploads the candidate tree. |
+| `agent` | `contents: read` | Builds the trusted image from the base commit, renders the OpenCode config with `DOCS_BOT_STEPS`, copies the repo without `.git`, runs OpenCode with only the OpenRouter key, and uploads the candidate tree. |
 | `publish` | `contents: read` plus a short-lived GitHub App token | Runs the gatekeeper from the pristine base checkout, applies only validated files, runs `make verify` offline, scans the report, and opens or updates the draft PR. |
 
 The agent container has no GitHub token, no App private key, no Docker socket,
@@ -92,6 +92,23 @@ Limits can be tuned with `DOCS_BOT_MAX_FILES`, `DOCS_BOT_MAX_ADDED`,
 `DOCS_BOT_MAX_DELETED`, `DOCS_BOT_MAX_DIFF`, `DOCS_BOT_MAX_REPORT_LINES`, and
 `DOCS_BOT_MAX_REPORT_BYTES`.
 
+## Agent budget and failure handling
+
+The agent step budget is `DOCS_BOT_STEPS` (default `60`). The workflow renders
+`development/docs_bot/opencode.json` with that value and mounts the rendered file
+for both config validation and the agent run; the checked-in config remains the
+local/default. The agent runs under a 20-minute container timeout inside a
+30-minute `agent` job.
+
+Before `publish` runs, `docs_bot.agent_guard` counts `step_start` events against
+the effective budget. It fails the `agent` job when the run hits the step limit,
+the report is missing, or the report is empty, heading-only, or missing required
+section content. A failed agent job skips `publish`, so no PR is opened or
+updated.
+
+Gatekeeper violations are annotated with `::error::`. On a gate failure, the
+`publish` job uploads `gate.json` as the `docs-bot-gate` artifact.
+
 ## Edits, drift, and structure suggestions
 
 Within an existing `fact` file, the bot may edit freely enough to keep facts
@@ -152,6 +169,7 @@ the bot PR. `GITHUB_TOKEN` is not used for publishing.
 | `DOCS_BOT_MODEL` | variable | repo model | Must be `openrouter/...` and match the OpenRouter Guardrail model; changing it requires updating the guardrail. |
 | `DOCS_BOT_LOOKBACK` | variable | `36 hours` | Non-doc commit window. |
 | `DOCS_BOT_BRANCH` | variable | `ai/docs-sync` | Rolling bot branch; validated against `branch-name.sh`. |
+| `DOCS_BOT_STEPS` | variable | `60` | Agent step budget; rendered into the OpenCode config. Must be a positive integer. |
 | `OPENROUTER_DOCS_BOT_KEY` | secret | required | Dedicated, spend-capped OpenRouter key with the ZDR guardrail attached. Only the agent job sees it. |
 | `DOCS_BOT_CLIENT_ID` | secret | required | GitHub App Client ID (not the App ID). |
 | `DOCS_BOT_APP_PRIVATE_KEY` | secret | required | GitHub App private key. Only the publish job sees it. |
@@ -167,6 +185,8 @@ dispatch with `dry_run=true`.
 - OpenRouter: pennies per run with the default cheap model. Set a monthly spend
   cap on the dedicated key. A stronger model requires updating the OpenRouter
   Guardrail as well as the variable.
+- Step budget: raising `DOCS_BOT_STEPS` increases the worst-case token and time
+  spend. The dedicated key's spend cap remains the cost control.
 - Image build: cached with the GitHub Actions Docker cache.
 
 ## Out of scope
@@ -184,8 +204,12 @@ dispatch with `dry_run=true`.
 
 ## Troubleshooting
 
-- **Gate failure:** read the `docs-bot-worktree` artifact and the job summary.
-  The gate names every violation.
+- **Step exhaustion:** the `agent` job fails at `Require agent report` and
+  `publish` is skipped. Raise `DOCS_BOT_STEPS` or tighten the prompt; do not add
+  a skeleton report.
+- **Gate failure:** read the `::error::` annotations, the `docs-bot-gate`
+  artifact (`gate.json`), and the `docs-bot-worktree` artifact (report and
+  transcript). The gate names every violation.
 - **No PR:** the run found no validated edits, or a dry-run was requested. The
   summary still contains the report.
 - **Missing secret:** set `OPENROUTER_DOCS_BOT_KEY`, `DOCS_BOT_CLIENT_ID`, and
