@@ -39,7 +39,7 @@ output by the contract tests in `make test`.
 All four gate steps run even if an earlier gate fails, so one CI run reports
 every failure instead of hiding later problems behind a fail-fast step.
 
-The first step stages the sandbox kit with
+After checkout, the workflow stages the sandbox kit with
 `development/sandbox/opencode-strict/apply-rules.sh` into `$RUNNER_TEMP/sbx-kit`,
 then builds `opencode.dockerfile` from that directory.
 
