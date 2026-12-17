@@ -150,7 +150,9 @@ The PR body shows it under **Agent-reported findings (unverified)**.
   `docs(repo): sync documentation with repository state`.
 - Body: no issue link. The bot never links or closes an issue automatically.
 - If an open draft PR exists, the bot force-pushes a fresh commit from the base
-  commit and updates the PR with `gh pr edit`.
+  commit and updates the PR title and body with a REST
+  `PATCH /repos/{owner}/{repo}/pulls/{number}` call, which needs only the App's
+  Pull requests write permission.
 - If no open PR exists, the bot creates a new draft PR. Closed PRs are not
   reopened; close and delete the rolling branch to reset.
 - If there are zero validated edits, the bot writes the report to the job
