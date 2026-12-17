@@ -34,17 +34,48 @@
       "title": "PropertyEncumbrance",
       "type": "object"
     },
+    "PropertyGrantee": {
+      "additionalProperties": false,
+      "properties": {
+        "email": {
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+          "title": "Email",
+          "type": "string",
+          "x-pii": true
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string",
+          "x-pii": true
+        },
+        "ownership_pct": {
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "title": "Ownership Pct",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "ownership_pct",
+        "email"
+      ],
+      "title": "PropertyGrantee",
+      "type": "object"
+    },
     "PropertyParty": {
       "additionalProperties": false,
       "properties": {
         "name": {
           "minLength": 1,
           "title": "Name",
-          "type": "string"
+          "type": "string",
+          "x-pii": true
         },
         "ownership_pct": {
+          "exclusiveMinimum": 0,
           "maximum": 100,
-          "minimum": 0,
           "title": "Ownership Pct",
           "type": "number"
         }
@@ -69,7 +100,7 @@
   "if": {
     "properties": {
       "_data_origin": {
-        "const": "chaos_injected"
+        "const": "chaos"
       }
     },
     "required": [
@@ -101,12 +132,16 @@
     },
     "_data_origin": {
       "enum": [
-        "real_data",
-        "synthetic_stream",
-        "synthetic_fixture",
-        "chaos_injected"
+        "real",
+        "synthetic",
+        "chaos"
       ],
       "title": "Data Origin",
+      "type": "string"
+    },
+    "_source_id": {
+      "minLength": 1,
+      "title": "Source Id",
       "type": "string"
     },
     "deed_covenants_or_notes": {
@@ -143,7 +178,7 @@
     },
     "grantees": {
       "items": {
-        "$ref": "#/$defs/PropertyParty"
+        "$ref": "#/$defs/PropertyGrantee"
       },
       "title": "Grantees",
       "type": "array"
@@ -160,6 +195,12 @@
       "pattern": "^[0-9a-f]{32}$",
       "title": "Odb Id",
       "type": "string"
+    },
+    "owner_id": {
+      "minLength": 1,
+      "title": "Owner Id",
+      "type": "string",
+      "x-pii": true
     },
     "sale_price_cad": {
       "minimum": 0,
@@ -184,9 +225,11 @@
   },
   "required": [
     "_data_origin",
+    "_source_id",
     "_batch_id",
     "transaction_id",
     "odb_id",
+    "owner_id",
     "status",
     "sale_price_cad",
     "grantors",

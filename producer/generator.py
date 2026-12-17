@@ -18,7 +18,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
-DATA_ORIGIN: Final = "synthetic_stream"
+DATA_ORIGIN: Final = "synthetic"
+SOURCE_ID: Final = "producer_stream"
 MIN_COUNT: Final = 1
 MAX_COUNT: Final = 1000
 DEFAULT_COUNT: Final = 5
@@ -48,6 +49,16 @@ def _grantor(rng: random.Random) -> dict[str, object]:
     return _person(rng)
 
 
+def _grantee(rng: random.Random) -> dict[str, object]:
+    first = rng.choice(FIRST_NAMES)
+    last = rng.choice(LAST_NAMES)
+    return {
+        "name": f"{first} {last}",
+        "ownership_pct": 100.0,
+        "email": f"{first.lower()}.{last.lower()}@example.invalid",
+    }
+
+
 def _sale_price(rng: random.Random) -> int:
     # Rounded to the nearest thousand so the value reads like a real listing.
     return rng.randrange(150_000, 1_500_000, 1_000)
@@ -70,14 +81,16 @@ def generate(count: int = DEFAULT_COUNT, seed: int = DEFAULT_SEED) -> list[dict[
             {
                 "transaction_id": f"tx-{seed:08x}-{index:04d}",
                 "odb_id": f"{rng.getrandbits(128):032x}",
+                "owner_id": f"owner-{seed:08x}-{index:04d}",
                 "status": STATES[index % len(STATES)],
                 "sale_price_cad": _sale_price(rng),
                 "event_ts": event_ts.isoformat().replace("+00:00", "Z"),
                 "grantors": [_grantor(rng)],
-                "grantees": [_person(rng)],
+                "grantees": [_grantee(rng)],
                 "encumbrances": [],
                 "deed_covenants_or_notes": None,
                 "_data_origin": DATA_ORIGIN,
+                "_source_id": SOURCE_ID,
                 "_batch_id": batch_id,
             }
         )

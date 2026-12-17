@@ -1,9 +1,9 @@
 """Offline chaos transforms for synthetic records.
 
 Each transform returns a new list of deep-copied records; the input is never
-mutated. Every injected record is re-tagged ``_data_origin = "chaos_injected"``
-with a ``_chaos_mode`` marker so downstream consumers can tell synthetic from
-injected data.
+mutated. Every injected record is re-tagged ``_data_origin = "chaos"`` with a
+``_chaos_mode`` marker so downstream consumers can tell synthetic from injected
+data.
 
 These are pure data transforms. They do not touch Redpanda, Soda, Marquez,
 LanceDB, or OpenLineage — those targets land in Phases 5 and 7.
@@ -19,7 +19,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final, Literal
 
-CHAOS_ORIGIN: Final = "chaos_injected"
+CHAOS_ORIGIN: Final = "chaos"
+CHAOS_SOURCE_ID: Final = "chaos_injector"
 DEFAULT_INDEX: Final = 0
 
 # Opposite-type sentinels for ``bad_schema``: a number where a string belongs,
@@ -35,6 +36,7 @@ Record = dict[str, object]
 
 def _mark(records: list[Record], mode: str, index: int) -> list[Record]:
     records[index]["_data_origin"] = CHAOS_ORIGIN
+    records[index]["_source_id"] = CHAOS_SOURCE_ID
     records[index]["_chaos_mode"] = mode
     return records
 

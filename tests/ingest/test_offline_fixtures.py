@@ -182,17 +182,20 @@ KITCHENER_COLUMNS = [
 CORE_TRANSACTION_FIELDS = {
     "transaction_id",
     "odb_id",
+    "owner_id",
     "status",
     "sale_price_cad",
     "grantors",
     "grantees",
     "encumbrances",
     "_data_origin",
+    "_source_id",
     "_batch_id",
 }
 
 SYNTHETIC_MARKERS = ("FAKE", "SAMPLE", "EXAMPLE", "PLACEHOLDER", "FICTIONAL")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+SYNTHETIC_EMAIL_RE = re.compile(r"[a-z][a-z0-9._-]*@example\.invalid")
 PHONE_RE = re.compile(r"\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b")
 FULL_POSTAL_RE = re.compile(r"\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b", re.IGNORECASE)
 
@@ -608,13 +611,17 @@ def test_property_transactions_fixture_has_core_shape_and_envelope() -> None:
         assert set(record) >= CORE_TRANSACTION_FIELDS
         assert "tx_id" not in record
         assert "state" not in record
-        assert record["_data_origin"] == "synthetic_fixture"
+        assert record["_data_origin"] == "synthetic"
+        assert record["_source_id"] == "synthetic_fixture"
         assert record.get("_chaos_mode") is None
+        assert record["owner_id"].startswith("owner-fixture-")
         assert re.fullmatch(r"[0-9a-f]{32}", record["odb_id"])
         for key in ("grantors", "grantees", "encumbrances"):
             assert isinstance(record[key], list)
-        for party in (*record["grantors"], *record["grantees"]):
+        for party in record["grantors"]:
             assert set(party) == {"name", "ownership_pct"}
+        for party in record["grantees"]:
+            assert set(party) == {"name", "ownership_pct", "email"}
 
 
 def test_transaction_odb_ids_reference_odb_fixture() -> None:
@@ -676,7 +683,8 @@ def test_fixtures_contain_only_synthetic_pii_values() -> None:
 
     for fixture in fixtures:
         for value in _iter_strings(fixture):
-            assert not EMAIL_RE.search(value), value
+            for email in EMAIL_RE.findall(value):
+                assert SYNTHETIC_EMAIL_RE.fullmatch(email), email
             assert not PHONE_RE.search(value), value
             _assert_synthetic_postal_codes(value)
 
@@ -721,7 +729,10 @@ def test_fixtures_contain_only_synthetic_pii_values() -> None:
 
     for record in _read_jsonl(fixture_path(PROPERTY_TRANSACTIONS_SOURCE_ID)):
         assert _synthetic(record["deed_covenants_or_notes"]), record["deed_covenants_or_notes"]
+        assert record["owner_id"].startswith("owner-fixture-")
         for party in (*record["grantors"], *record["grantees"]):
             assert _synthetic(party["name"]), party["name"]
+        for grantee in record["grantees"]:
+            assert SYNTHETIC_EMAIL_RE.fullmatch(grantee["email"]), grantee["email"]
         for encumbrance in record["encumbrances"]:
             assert _synthetic(encumbrance["holder"]), encumbrance["holder"]

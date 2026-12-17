@@ -8,12 +8,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from .models import NonEmptyString, StrictModel
 
-DataOrigin = Literal[
-    "real_data",
-    "synthetic_stream",
-    "synthetic_fixture",
-    "chaos_injected",
-]
+DataOrigin = Literal["real", "synthetic", "chaos"]
 ChaosMode = Literal["duplicate", "late-arriving", "bad-schema"]
 
 
@@ -23,13 +18,14 @@ class ProvenanceModel(StrictModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     data_origin: DataOrigin = Field(alias="_data_origin")
+    source_id: NonEmptyString = Field(alias="_source_id")
     batch_id: NonEmptyString = Field(alias="_batch_id")
     chaos_mode: ChaosMode | None = Field(default=None, alias="_chaos_mode")
 
     @model_validator(mode="after")
     def _check_chaos_mode(self) -> Self:
-        if self.data_origin == "chaos_injected" and self.chaos_mode is None:
-            raise ValueError("_chaos_mode is required when _data_origin is chaos_injected")
-        if self.data_origin != "chaos_injected" and self.chaos_mode is not None:
-            raise ValueError("_chaos_mode is only valid when _data_origin is chaos_injected")
+        if self.data_origin == "chaos" and self.chaos_mode is None:
+            raise ValueError("_chaos_mode is required when _data_origin is chaos")
+        if self.data_origin != "chaos" and self.chaos_mode is not None:
+            raise ValueError("_chaos_mode is only valid when _data_origin is chaos")
         return self

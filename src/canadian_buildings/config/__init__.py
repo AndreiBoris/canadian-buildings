@@ -36,6 +36,7 @@ from .projection import project_dim_data_sources
 from .provenance import ChaosMode, DataOrigin, ProvenanceModel
 from .transactions import (
     PropertyEncumbrance,
+    PropertyGrantee,
     PropertyParty,
     PropertyTransactionV1,
     TransactionStatus,
@@ -59,6 +60,7 @@ __all__ = [
     "IngestionConfig",
     "MunicipalDimDataSource",
     "PropertyEncumbrance",
+    "PropertyGrantee",
     "PropertyParty",
     "PropertyTransactionV1",
     "ProvenanceModel",
