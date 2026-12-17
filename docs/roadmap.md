@@ -770,33 +770,70 @@ proven privacy and evaluation gates.
 
 ### Phase 2: dlt, Python 3.14, and Lakekeeper
 
-Track A assumes Apache 2.0 OSS `dlt` runs on the locked Python 3.14
-interpreter and can write Iceberg through Lakekeeper/Garage. The licensing
-boundary is explicit: use the Apache 2.0 OSS package only, never the
-commercially licensed dltHub standalone `iceberg` destination toolkit.
+**Spike result: passed, via the custom destination.** Apache 2.0 OSS `dlt`
+1.33.0 runs on the locked Python 3.14 interpreter, and `make lock`,
+`make host-venv`, and `make sbx-new` all succeed with it. The verified Track A
+write path is the thin custom `@dlt.destination` backed by
+`get_iceberg_catalog()` from `src/canadian_buildings/lakehouse/`. The OSS
+`filesystem(table_format="iceberg")` candidate was eliminated before any code
+was written: `dlt[filesystem]` pulls `s3fs` -> `aiobotocore`, whose latest
+release caps `botocore<1.43.118`, incompatible with the project's `boto3>=1.44`
+(`botocore 1.44.18`). The `boto3` pin was not loosened; `dlt` is declared bare
+as `dlt>=1,<2`. The licensing boundary is explicit and enforced by
+`tests/repo/test_dlt_dependency.py`: use the Apache 2.0 OSS package only, never
+the commercially licensed dltHub standalone `iceberg` destination toolkit.
 
-Run a Low-effort feasibility spike before cutting Track A tickets. Compare:
+Verified properties of the chosen path:
 
-1. OSS `dlt` `filesystem(table_format="iceberg")` against Lakekeeper/Garage.
-2. A thin custom `@dlt.destination` backed by `get_iceberg_catalog()` from
-   `src/canadian_buildings/lakehouse/`.
+- **Naming.** dlt 1.33 has no `dlt.pipeline(naming=...)`; naming is configured
+  on the destination as `naming_convention="direct"`, alongside
+  `skip_dlt_columns_and_tables=True` and `max_table_nesting=0`. Portal headers
+  (`PERMIT_NUM`, `ApplicationDate`, `EST_CONST_COST`, `BUILDER_NAME`,
+  `street_no`) are written and read back byte-for-byte through Iceberg and
+  DuckDB, with no `snake_case` renaming.
+- **Flat records.** A nested value stays in the parent table as a JSON text
+  column; no `permits_verbatim__nested` child table is created. With
+  `loader_file_format="parquet"` the destination receives a
+  `pyarrow.RecordBatch` per batch, not a list of dicts.
+- **No dlt bookkeeping in raw tables.** `skip_dlt_columns_and_tables=True`
+  keeps `_dlt_id`/`_dlt_load_id` and the `_dlt_loads`, `_dlt_version`, and
+  `_dlt_pipeline_state` tables out of the destination; they exist only in
+  dlt's local schema.
+- **Schema evolution.** A second load with an appended column evolves the
+  Iceberg table through `update_schema().union_by_name(...)`; earlier rows stay
+  readable with a null in the new column.
+- **Credentials and addressing.** Only `warehouse_rw` is used, with
+  `s3.path-style-access=true`, `s3.force-virtual-addressing=false`,
+  `s3.resolve-region=false`, endpoint `http://s3.local:3900`, and region
+  `garage`. No landing or serving key appears in the catalog properties, logs,
+  or dlt pipeline state.
+- **Telemetry.** `RUNTIME__DLTHUB_TELEMETRY=false` is required. Left at its
+  default, dlt posts to `telemetry.scalevector.ai`; the live test asserts that
+  endpoint never appears in captured logs.
+- **Retries.** dlt retries a failing load job five times and can leave a
+  partially loaded package, so a failed run leaves a namespace that the test's
+  `finally` purge removes before the next attempt.
 
-Both candidates must use `warehouse_rw`, `naming="direct"`, schema evolution,
-and a DuckDB read-back. Pass only if one path works on Python 3.14 with the
-locked environment and preserves source column names. If neither path works,
-fall back to `dlt` for transport only and commit raw Iceberg with
-PyIceberg/Arrow, or stage Parquet locally / in `landing/` and append it into
-`warehouse/` via PyIceberg/Arrow (never registering `landing/` object paths in
-Iceberg metadata, since `landing/` has a 30-day TTL and `warehouse_rw` has no
-landing access).
+Coverage: `tests/infra/test_dlt_naming.py` proves naming, flat records, and
+evolution offline inside `make verify`;
+`tests/infra/live/test_dlt_write_path.py` proves the Lakekeeper/Garage write,
+schema evolution, and the `get_duckdb_connection()` read-back under
+`make verify-infra`.
+
+The fallback was not needed and remains the documented escape hatch: use `dlt`
+for transport only and commit raw Iceberg with PyIceberg/Arrow, or stage
+Parquet locally / in `landing/` and append it into `warehouse/` via
+PyIceberg/Arrow (never registering `landing/` object paths in Iceberg
+metadata, since `landing/` has a 30-day TTL and `warehouse_rw` has no landing
+access).
 
 ODB GPKG → `geom_wkt` conversion uses a Python GIS dependency pinned in
 `uv.lock` so `/opt/venv` stays offline and hermetic; do not rely on a runtime
-DuckDB `spatial` extension download. `dlt` is not currently a dependency.
-Adding it is a reviewed `pyproject.toml`/`uv.lock` change and `make lock`; the
-sandbox never installs packages at runtime. The spike excludes full-volume
-throughput benchmarking (handled in the StatCan adapter and Phase 7 burn-in)
-and DuckDB spatial extension verification (Phase 3).
+DuckDB `spatial` extension download. `dlt` is a reviewed
+`pyproject.toml`/`uv.lock` dependency resolved with `make lock`; the sandbox
+never installs packages at runtime. The spike excludes full-volume throughput
+benchmarking (handled in the StatCan adapter and Phase 7 burn-in) and DuckDB
+spatial extension verification (Phase 3).
 
 ### Phase 3: SQLMesh, DuckDB, and Lakekeeper
 

@@ -1,0 +1,4 @@
+# Generated virtualenvs (make host-venv) must never be linted: third-party
+# packages ship TOML that is not ours to reformat. Mirrors the .venv ignores in
+# .yamllint.
+exclude = ["**/.venv/**"]
