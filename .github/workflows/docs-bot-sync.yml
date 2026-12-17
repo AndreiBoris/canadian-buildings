@@ -420,7 +420,8 @@ jobs:
           [[ "$user_id" =~ ^[0-9]+$ ]]
           echo "user-id=${user_id}" >> "$GITHUB_OUTPUT"
 
-      - name: Publish draft PR
+      - name: Push validated commit
+        id: push
         if: >-
           ${{ steps.changes.outputs.has_changes == 'true'
               && inputs.dry_run != true
@@ -440,19 +441,64 @@ jobs:
           git commit -m "docs(repo): sync documentation with repository state"
           git push --force origin "HEAD:refs/heads/$DOCS_BOT_BRANCH"
 
-          existing="$(gh pr list --head "$DOCS_BOT_BRANCH" --state open \
-            --json number --jq '.[0].number // empty')"
+      - name: Find open rolling PR
+        id: find-pr
+        if: >-
+          ${{ steps.changes.outputs.has_changes == 'true'
+              && inputs.dry_run != true
+              && vars.DOCS_BOT_MODE != 'dry-run' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |-
+          set -euo pipefail
+          number="$(development/ci/retry-gh-api.sh gh pr list \
+            --head "$DOCS_BOT_BRANCH" --state open --json number \
+            --jq '.[0].number // empty')"
+          echo "number=${number}" >> "$GITHUB_OUTPUT"
+
+      # Run #17 died in a transient GraphQL error from gh pr edit; REST PATCH
+      # keeps the update off the GraphQL path and needs only Pull requests write.
+      - name: Update or create draft PR
+        id: update-pr
+        if: >-
+          ${{ steps.changes.outputs.has_changes == 'true'
+              && inputs.dry_run != true
+              && vars.DOCS_BOT_MODE != 'dry-run' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          EXISTING_PR: ${{ steps.find-pr.outputs.number }}
+        run: |-
+          set -euo pipefail
           title="docs(repo): sync documentation with repository state"
-          if [ -n "$existing" ]; then
-            gh pr edit "$existing" --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
-            pr_url="$(gh pr view "$existing" --json url --jq .url)"
+          if [ -n "$EXISTING_PR" ]; then
+            jq -n --arg title "$title" --rawfile body "$RUNNER_TEMP/pr-body.md" \
+              '{title: $title, body: $body}' > "$RUNNER_TEMP/pr-patch.json"
+            response="$(development/ci/retry-gh-api.sh gh api \
+              "repos/$GITHUB_REPOSITORY/pulls/$EXISTING_PR" \
+              --method PATCH --input "$RUNNER_TEMP/pr-patch.json")"
+            pr_url="$(jq -r '.html_url // empty' <<<"$response")"
           else
-            gh pr create --draft --base main --head "$DOCS_BOT_BRANCH" \
-              --title "$title" --body-file "$RUNNER_TEMP/pr-body.md"
-            pr_url="$(gh pr view "$DOCS_BOT_BRANCH" --json url --jq .url)"
+            pr_url="$(gh pr create --draft --base main --head "$DOCS_BOT_BRANCH" \
+              --title "$title" --body-file "$RUNNER_TEMP/pr-body.md")"
           fi
+          if [[ ! "$pr_url" =~ ^https://github\.com/[^/]+/[^/]+/pull/[0-9]+$ ]]; then
+            echo "::error::unexpected PR URL: ${pr_url}" >&2
+            exit 1
+          fi
+          echo "url=${pr_url}" >> "$GITHUB_OUTPUT"
+
+      - name: Summarize PR
+        id: summarize
+        if: >-
+          ${{ steps.changes.outputs.has_changes == 'true'
+              && inputs.dry_run != true
+              && vars.DOCS_BOT_MODE != 'dry-run' }}
+        env:
+          PR_URL: ${{ steps.update-pr.outputs.url }}
+        run: |-
+          set -euo pipefail
           {
             echo "## Docs bot PR"
             echo
-            echo "$pr_url"
+            echo "$PR_URL"
           } >> "$GITHUB_STEP_SUMMARY"
