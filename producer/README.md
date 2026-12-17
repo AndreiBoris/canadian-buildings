@@ -27,16 +27,17 @@ Python import from the pipeline.
 ## What is here today (Phase 0)
 
 - `generator.py` — stdlib-only, deterministic synthetic `property_transactions`
-  records. Core v1 shape: `transaction_id`, lifecycle `status`, nested
-  `grantors`/`grantees`, `_data_origin: "synthetic_stream"`. The lifecycle and
-  party relationship is provisional: the real Phase 2 state machine will emit
-  `grantees: []` for `LISTED` records.
+  records. Core v1 shape: `transaction_id`, `owner_id`, lifecycle `status`,
+  nested `grantors`/`grantees` (grantees carry a fabricated `email`),
+  `_data_origin: "synthetic"`, and `_source_id: "producer_stream"`. The
+  lifecycle and party relationship is provisional: the real Phase 2 state
+  machine will emit `grantees: []` for `LISTED` records.
 - `chaos.py` — offline transforms `duplicate`, `late-arriving`, `bad-schema`.
-  Injected records are tagged `_data_origin: "chaos_injected"` plus
-  `_chaos_mode`. `duplicate` keeps the original `transaction_id` so dedup and
-  idempotent `MERGE` logic is actually exercised; `bad-schema` replaces a field
-  with a value of the opposite type (`INVALID_TYPE` for numbers, `-999` for
-  strings).
+  Injected records are tagged `_data_origin: "chaos"`,
+  `_source_id: "chaos_injector"`, and `_chaos_mode`. `duplicate` keeps the
+  original `transaction_id` so dedup and idempotent `MERGE` logic is actually
+  exercised; `bad-schema` replaces a field with a value of the opposite type
+  (`INVALID_TYPE` for numbers, `-999` for strings).
 - `tests/` — unit tests for both, run by `make test-producer`.
 
 ## Usage
@@ -53,7 +54,7 @@ All commands are offline. `--count` accepts 1–1000; the default is 5.
 ## What is deliberately absent
 
 - Real `property_transactions` streaming or backfill (Phase 2).
-- Redpanda publishing and schema-aware contract validation (Phase 2).
+- Redpanda publishing and the Track B consumer/DLQ writes (Phase 2).
 - `chaos.py` targets against Soda, Marquez, LanceDB, or OpenLineage erasure
   (Phases 5 and 7).
 

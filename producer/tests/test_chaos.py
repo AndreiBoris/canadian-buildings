@@ -10,7 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from producer.chaos import CHAOS_ORIGIN, apply, bad_schema, duplicate, late_arriving
+from producer.chaos import (
+    CHAOS_ORIGIN,
+    CHAOS_SOURCE_ID,
+    apply,
+    bad_schema,
+    duplicate,
+    late_arriving,
+)
 from producer.generator import generate, to_json
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -20,8 +27,9 @@ def test_duplicate_appends_tagged_copies() -> None:
     records = generate(count=3, seed=1)
     result = duplicate(records, index=1, copies=2)
     assert len(result) == 5
-    assert [record["_data_origin"] for record in result[:3]] == ["synthetic_stream"] * 3
+    assert [record["_data_origin"] for record in result[:3]] == ["synthetic"] * 3
     assert all(record["_data_origin"] == CHAOS_ORIGIN for record in result[3:])
+    assert all(record["_source_id"] == CHAOS_SOURCE_ID for record in result[3:])
     assert all(record["_chaos_mode"] == "duplicate" for record in result[3:])
     # A duplicate must keep the original key so dedup/MERGE logic is exercised.
     assert [record["transaction_id"] for record in result[3:]] == [records[1]["transaction_id"]] * 2

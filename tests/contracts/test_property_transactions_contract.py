@@ -12,6 +12,7 @@ import json
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,18 +24,25 @@ from canadian_buildings.config import (
     PropertyTransactionV1,
     fixture_path,
 )
+from canadian_buildings.contracts import (
+    GatewayContext,
+    PropertyTransactionDlqV1,
+    validate_property_transaction,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = REPO_ROOT / "contracts" / "property_transactions.schema.json"
 CORE_FIELDS = {
     "transaction_id",
     "odb_id",
+    "owner_id",
     "status",
     "sale_price_cad",
     "grantors",
     "grantees",
     "encumbrances",
     "_data_origin",
+    "_source_id",
     "_batch_id",
 }
 
@@ -42,14 +50,23 @@ _MISSING = object()
 
 NEGATIVE_CASES = (
     ("sale-price-type", ("sale_price_cad",), "INVALID_TYPE"),
+    ("negative-sale-price", ("sale_price_cad",), -1),
     ("ownership-pct-high", ("grantors", 0, "ownership_pct"), 101.0),
+    ("ownership-pct-zero", ("grantors", 0, "ownership_pct"), 0.0),
     ("empty-grantors", ("grantors",), []),
     ("invalid-status", ("status",), "UNKNOWN"),
     ("invalid-data-origin", ("_data_origin",), "unknown"),
     ("negative-amount", ("encumbrances", 0, "amount_cad"), -1),
     ("missing-batch-id", ("_batch_id",), _MISSING),
+    ("missing-source-id", ("_source_id",), _MISSING),
     ("missing-data-origin", ("_data_origin",), _MISSING),
+    ("missing-owner-id", ("owner_id",), _MISSING),
+    ("grantee-email-format", ("grantees", 0, "email"), "not-an-email"),
+    ("grantee-email-type", ("grantees", 0, "email"), 123),
+    ("grantor-email-extra", ("grantors", 0, "email"), "alex.example@example.invalid"),
     ("naive-event-ts", ("event_ts",), "2026-01-01T00:00:00"),
+    ("numeric-event-ts", ("event_ts",), 1767225600),
+    ("numeric-string-event-ts", ("event_ts",), "1700000000"),
     ("odb-id-format", ("odb_id",), "odb-0001"),
 )
 
@@ -184,6 +201,23 @@ def test_bad_schema_output_fails_on_sale_price_cad(tmp_path: Path) -> None:
     assert "sale_price_cad" in output, output
 
 
+def test_bad_schema_chaos_routes_to_dlq_with_chaos_provenance(tmp_path: Path) -> None:
+    records = _chaos_records(tmp_path, _producer_records(), "bad-schema")
+    result = validate_property_transaction(
+        records[0],
+        context=GatewayContext(
+            batch_id="batch-context",
+            source_id="producer_stream",
+            data_origin="synthetic",
+            ingested_at=datetime(2026, 1, 1, tzinfo=UTC),
+        ),
+    )
+
+    assert isinstance(result, PropertyTransactionDlqV1)
+    assert result.data_origin == "chaos"
+    assert result.source_id == "chaos_injector"
+
+
 @pytest.mark.parametrize(
     ("case", "path", "value"),
     NEGATIVE_CASES,
@@ -237,15 +271,15 @@ def test_schema_rejects_unknown_field() -> None:
 
 def test_schema_rejects_unknown_chaos_mode() -> None:
     record = dict(_fixture_records()[0])
-    record["_data_origin"] = "chaos_injected"
+    record["_data_origin"] = "chaos"
     record["_chaos_mode"] = "not-a-mode"
     with pytest.raises(ValidationError, match="_chaos_mode"):
         PropertyTransactionV1.model_validate(record)
 
 
-def test_schema_rejects_chaos_injected_without_chaos_mode(tmp_path: Path) -> None:
+def test_schema_rejects_chaos_without_chaos_mode(tmp_path: Path) -> None:
     record = dict(_fixture_records()[0])
-    record["_data_origin"] = "chaos_injected"
+    record["_data_origin"] = "chaos"
     record.pop("_chaos_mode", None)
 
     with pytest.raises(ValidationError, match="_chaos_mode"):
@@ -259,7 +293,7 @@ def test_schema_rejects_chaos_injected_without_chaos_mode(tmp_path: Path) -> Non
 
 def test_schema_rejects_chaos_mode_without_chaos_origin(tmp_path: Path) -> None:
     record = dict(_fixture_records()[0])
-    record["_data_origin"] = "synthetic_fixture"
+    record["_data_origin"] = "synthetic"
     record["_chaos_mode"] = "duplicate"
 
     with pytest.raises(ValidationError, match="_chaos_mode"):
@@ -269,3 +303,37 @@ def test_schema_rejects_chaos_mode_without_chaos_origin(tmp_path: Path) -> None:
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
     assert "_chaos_mode" in output, output
+
+
+def test_schema_rejects_grantee_ownership_sum_not_100() -> None:
+    record = copy.deepcopy(_fixture_records()[2])
+    assert len(record["grantees"]) == 2
+    record["grantees"][0]["ownership_pct"] = 60.0
+    record["grantees"][1]["ownership_pct"] = 30.0
+
+    with pytest.raises(ValidationError, match="sum"):
+        PropertyTransactionV1.model_validate(record)
+
+
+def test_committed_schema_tags_only_pii_fields() -> None:
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    grantee = schema["$defs"]["PropertyGrantee"]["properties"]
+
+    assert schema["properties"]["owner_id"]["x-pii"] is True
+    assert schema["$defs"]["PropertyParty"]["properties"]["name"]["x-pii"] is True
+    assert grantee["name"]["x-pii"] is True
+    assert grantee["email"]["x-pii"] is True
+    assert "x-pii" not in schema["properties"]["transaction_id"]
+
+
+def test_committed_schema_passes_metaschema() -> None:
+    tool = shutil.which("check-jsonschema")
+    assert tool is not None, "check-jsonschema must be on PATH inside the locked toolchain"
+    result = subprocess.run(
+        [tool, "--check-metaschema", str(SCHEMA_PATH)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

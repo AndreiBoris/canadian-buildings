@@ -19,7 +19,7 @@ adapters, transformations, orchestration, and the map are not built yet.
 
 | Shipped on `main` | Target design (not built) |
 | --- | --- |
-| **Contracts:** validated ODB/ODA + Toronto/Brampton/Kitchener [config](ingestion/config/), Pydantic [models](src/canadian_buildings/config/models.py), generated [schemas](contracts/), `dim_data_sources` [projection](src/canadian_buildings/config/projection.py), [contract tests](tests/contracts/test_data_sources_contract.py). | **Contracts:** AST-aware CI/CD, virtual data environments, and the producer-aware contract gateway/DLQ. |
+| **Contracts:** validated ODB/ODA + Toronto/Brampton/Kitchener [config](ingestion/config/), Pydantic [models](src/canadian_buildings/config/models.py), generated [schemas](contracts/), `dim_data_sources` [projection](src/canadian_buildings/config/projection.py), [contract gateway/DLQ](src/canadian_buildings/contracts/), [contract tests](tests/contracts/test_data_sources_contract.py). | **Contracts:** AST-aware CI/CD, virtual data environments, and live DLQ routing. |
 | **Synthetic data:** [fixtures](tests/fixtures/README.md), strict `USE_FIXTURES` [loader](src/canadian_buildings/config/fixtures.py), [synthetic guard](tests/ingest/test_offline_fixtures.py), isolated [producer](producer/README.md), v1 [contract](contracts/property_transactions.schema.json). | **Ingestion:** live dlt/StatCan/municipal adapters, Redpanda stream, and DLQ routing. |
 | **Storage:** Garage/Postgres 18/Lakekeeper [runbook](infra/README.md), scoped keys/TTL [Makefile](Makefile), [clients](src/canadian_buildings/lakehouse/clients.py), live [PyIceberg/DuckDB tests](tests/infra/live/). | **Transformation:** SQLMesh transformation layers on DuckDB, analytical Iceberg tables, and vector serving. |
 | **Guardrails:** [.gitignore](.gitignore), [.env.example](.env.example), [branch hooks](.githooks/pre-commit), [ticket format](docs/tickets.md), [PR template](.github/PULL_REQUEST_TEMPLATE.md), [sandbox toolchain](docs/agent_sandbox.md), [secret scanning/CI](docs/ci.md), [zero-PII guard](tests/ingest/test_offline_fixtures.py). | **Orchestration and serving:** Dagster, OpenLineage/Marquez, drift monitors, Soda/erasure/FinOps, LanceDB/Boring Semantic Layer (BSL), time-slider map. |
@@ -70,7 +70,7 @@ in order. `make verify-infra` is host-only and must not run inside `sbx`.
   [fail-closed tests](tests/repo/test_fail_closed_tests.py),
   [import-boundary test](tests/repo/test_import_boundaries.py).
 - **Synthetic-only fixtures.** Every enabled source has a committed fixture, and a
-  guard rejects real-looking emails, phone numbers, postal codes, and
+  guard rejects non-synthetic emails, phone numbers, postal codes, and
   non-synthetic names: [fixture policy](tests/fixtures/README.md),
   [fixture guard](tests/ingest/test_offline_fixtures.py),
   [strict loader](src/canadian_buildings/config/fixtures.py),

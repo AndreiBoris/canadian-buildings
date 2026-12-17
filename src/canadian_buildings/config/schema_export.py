@@ -44,7 +44,7 @@ def property_transactions_schema() -> dict[str, Any]:
     schema["title"] = "property_transactions v1 event"
     schema["if"] = {
         "required": ["_data_origin"],
-        "properties": {"_data_origin": {"const": "chaos_injected"}},
+        "properties": {"_data_origin": {"const": "chaos"}},
     }
     schema["then"] = {
         "required": ["_chaos_mode"],

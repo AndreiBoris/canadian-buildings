@@ -35,7 +35,8 @@ missing-value convention.
 
 Track A (StatCan and municipal) fixtures keep the raw upstream shape and do not
 add ingestion-envelope columns. Track B (`property_transactions`) includes
-`_data_origin` and `_batch_id` because they are part of the v1 event contract.
+`_data_origin`, `_source_id`, and `_batch_id` because they are part of the v1
+event contract.
 
 ## Spatial cases
 
@@ -55,10 +56,10 @@ Real ODB v3 is a `MultiPolygon Z` GeoPackage in EPSG:3347. The Phase 0 fixture
 is a 2D WGS84 GeoJSON simplification so it stays plain text, diffable, and
 readable without a GIS tool. Real ODA is already EPSG:4326 CSV.
 
-## Future PII fields
+## PII fields
 
-`PropertyParty` is intentionally minimal in v1 (`name`, `ownership_pct`).
-Phase 2 will extend it with tagged PII fields such as `email`, `phone`,
-`mailing_address`, and `tax_roll_id`. When those fields land, extend the PII
-guard alongside the fixtures to allow `@example.invalid` addresses and
-`555-01xx` phone numbers.
+The v1 PII surface is `owner_id`, `grantors[].name`, `grantees[].name`, and
+`grantees[].email`. Emails use the reserved `.invalid` TLD
+(`@example.invalid`), and owner IDs use the unmistakable `owner-fixture-*`
+prefix. `phone`, `mailing_address`, and `tax_roll_id` remain deferred to a later
+schema-migration exercise.

@@ -13,6 +13,7 @@ from producer.generator import (
     DATA_ORIGIN,
     MAX_COUNT,
     MIN_COUNT,
+    SOURCE_ID,
     STATES,
     generate,
     to_json,
@@ -54,6 +55,7 @@ def test_record_shape_matches_core_v1_contract() -> None:
     assert set(record) == {
         "transaction_id",
         "odb_id",
+        "owner_id",
         "status",
         "sale_price_cad",
         "event_ts",
@@ -62,9 +64,12 @@ def test_record_shape_matches_core_v1_contract() -> None:
         "encumbrances",
         "deed_covenants_or_notes",
         "_data_origin",
+        "_source_id",
         "_batch_id",
     }
     assert record["_data_origin"] == DATA_ORIGIN
+    assert record["_source_id"] == SOURCE_ID
+    assert str(record["owner_id"]).startswith("owner-")
     assert isinstance(record["sale_price_cad"], int)
     for key in ("grantors", "grantees", "encumbrances"):
         assert isinstance(record[key], list)
@@ -75,6 +80,13 @@ def test_record_shape_matches_core_v1_contract() -> None:
     assert isinstance(party, dict)
     assert set(party) == {"name", "ownership_pct"}
     assert isinstance(party["ownership_pct"], float)
+    grantees = record["grantees"]
+    assert isinstance(grantees, list)
+    assert grantees
+    grantee = grantees[0]
+    assert isinstance(grantee, dict)
+    assert set(grantee) == {"name", "ownership_pct", "email"}
+    assert str(grantee["email"]).endswith("@example.invalid")
 
 
 def test_generate_is_json_serializable() -> None:
