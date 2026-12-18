@@ -26,7 +26,7 @@ pinned actions run on Node 24.
 | Step | Command | Purpose |
 | --- | --- | --- |
 | Secrets | `make secrets` | `betterleaks` scan of the working tree |
-| Lint | `make lint` | ruff, yamllint, yamlfmt, check-jsonschema, taplo, actionlint, hadolint, shellcheck |
+| Lint | `make lint` | betterleaks config check, ruff, yamllint, yamlfmt, check-jsonschema, taplo, actionlint, hadolint, shellcheck |
 | Type check | `make typecheck` | pyrefly against the locked `/opt/venv` |
 | Tests | `make test` | pytest from `/opt/venv` |
 
