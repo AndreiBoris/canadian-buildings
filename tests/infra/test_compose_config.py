@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any, Final, cast
@@ -23,11 +24,13 @@ EXPECTED_IMAGES: Final[dict[str, re.Pattern[str]]] = {
     "postgres": re.compile(r"^postgres:18\.\d+-alpine$"),
     "lakekeeper-migrate": re.compile(r"^quay\.io/lakekeeper/catalog:v0\.\d+\.\d+$"),
     "lakekeeper": re.compile(r"^quay\.io/lakekeeper/catalog:v0\.\d+\.\d+$"),
+    "redpanda": re.compile(r"^redpandadata/redpanda:v\d+\.\d+\.\d+$"),
 }
 EXPECTED_PORTS: Final[dict[str, set[str]]] = {
     "garage": {"127.0.0.1:3900:3900", "127.0.0.1:3903:3903"},
     "postgres": {"127.0.0.1:5432:5432"},
     "lakekeeper": {"127.0.0.1:8181:8181"},
+    "redpanda": {"127.0.0.1:19092:19092"},
 }
 DATABASE_OWNERS: Final = (
     ("catalog_db", "lakekeeper"),
@@ -146,7 +149,7 @@ def test_garage_has_s3_local_alias() -> None:
 
 
 def test_long_running_services_have_healthchecks() -> None:
-    for name in ("garage", "postgres", "lakekeeper"):
+    for name in ("garage", "postgres", "lakekeeper", "redpanda"):
         healthcheck = _service(name).get("healthcheck")
         assert isinstance(healthcheck, dict), f"{name} has no healthcheck"
         assert healthcheck.get("test"), f"{name} healthcheck has no test"
@@ -156,6 +159,48 @@ def test_long_running_services_have_healthchecks() -> None:
 def test_garage_healthcheck_uses_rpc_status() -> None:
     healthcheck = _service("garage")["healthcheck"]
     assert healthcheck["test"] == ["CMD", "/garage", "-c", "/etc/garage.toml", "status"]
+
+
+def test_services_are_assigned_to_logical_profiles() -> None:
+    expected = {
+        "garage": ["storage"],
+        "postgres": ["storage"],
+        "lakekeeper-migrate": ["storage"],
+        "lakekeeper": ["storage"],
+        "redpanda": ["streaming"],
+    }
+    assert set(_services()) == set(expected)
+    for name, profiles in expected.items():
+        assert _service(name)["profiles"] == profiles
+
+
+def test_redpanda_command_pins_memory_and_listeners() -> None:
+    command = _service("redpanda")["command"]
+    assert isinstance(command, list)
+    assert command[command.index("--memory") + 1] == "512M"
+    assert command[command.index("--set") + 1] == "redpanda.auto_create_topics_enabled=false"
+
+    kafka_addr = command[command.index("--kafka-addr") + 1]
+    assert "internal://0.0.0.0:9092" in kafka_addr
+    assert "external://0.0.0.0:19092" in kafka_addr
+
+    advertised = command[command.index("--advertise-kafka-addr") + 1]
+    assert "internal://redpanda:9092" in advertised
+    assert "external://127.0.0.1:19092" in advertised
+
+
+def test_redpanda_uses_named_data_volume() -> None:
+    assert "redpanda-data:/var/lib/redpanda/data" in _service("redpanda")["volumes"]
+    volumes = _compose().get("volumes")
+    assert isinstance(volumes, dict)
+    assert "redpanda-data" in volumes
+
+
+def test_redpanda_healthcheck_uses_rpk_cluster_health() -> None:
+    healthcheck = _service("redpanda")["healthcheck"]
+    assert healthcheck["test"][0] == "CMD-SHELL"
+    assert "rpk cluster health" in healthcheck["test"][1]
+    assert "Healthy:.*true" in healthcheck["test"][1]
 
 
 def test_migrate_gates_lakekeeper() -> None:
@@ -246,6 +291,9 @@ def test_makefile_help_lists_bootstrap_targets() -> None:
     assert "make infra-bootstrap-garage" in help_text
     assert "make infra-bootstrap-lakekeeper" in help_text
     assert "make infra-bootstrap " in help_text
+    assert "INFRA_PROFILES" in help_text
+    assert "SERVICES" in help_text
+    assert "SERVICE=" not in help_text
 
 
 def test_infra_env_file_uses_shared_write_path() -> None:
@@ -290,6 +338,109 @@ def test_infra_bootstrap_runs_garage_then_lakekeeper_without_starting_compose() 
     block = match.group(0)
     assert block.index("infra-bootstrap-garage") < block.index("infra-bootstrap-lakekeeper")
     assert "infra-up" not in block
+    assert "infra.bootstrap_redpanda" in block
+    assert "$(filter storage,$(INFRA_PROFILES))" in block
+    assert "$(filter streaming,$(INFRA_PROFILES))" in block
+
+
+def test_infra_profiles_default_and_service_subset_contract() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    assert "INFRA_PROFILES ?= storage streaming" in makefile
+    assert "SERVICES ?=" in makefile
+    assert "INFRA_PROFILE_MARKER_storage := infra_storage" in makefile
+    assert "INFRA_PROFILE_MARKER_streaming := infra_streaming" in makefile
+    assert "$(subst $(space), or ,$(strip $(INFRA_VERIFY_MARKERS)))" in makefile
+
+
+def test_infra_targets_have_profile_validation_wiring() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    for target in ("infra-up", "infra-logs", "infra-bootstrap"):
+        match = re.search(rf"^{re.escape(target)}:([^\n]*)\n", makefile, re.MULTILINE)
+        assert match is not None, target
+        assert "check-infra-profiles" in match.group(1), target
+
+    down = re.search(r"^infra-down:([^\n]*)\n", makefile, re.MULTILINE)
+    assert down is not None
+    assert "check-infra-profiles" not in down.group(1)
+
+
+def test_infra_up_and_logs_honor_profiles_and_services() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    for target in ("infra-up", "infra-logs"):
+        match = re.search(
+            rf"^{re.escape(target)}:[^\n]*\n(?P<recipe>(?:\t.*\n)*)",
+            makefile,
+            re.MULTILINE,
+        )
+        assert match is not None, target
+        block = match.group(0)
+        assert "$(INFRA_PROFILE_ARGS)" in block
+        assert "$(SERVICES)" in block
+        assert "$(SERVICE)" not in block
+
+
+def test_infra_down_and_reset_tear_down_every_profile() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    down = re.search(
+        r"^infra-down:[^\n]*\n(?P<recipe>(?:\t.*\n)*)",
+        makefile,
+        re.MULTILINE,
+    )
+    assert down is not None
+    assert "--profile '*'" in down.group(0)
+    assert "$(INFRA_PROFILE_ARGS)" not in down.group(0)
+    assert "$(SERVICES)" not in down.group(0)
+
+    reset = re.search(
+        r"^infra-reset:[^\n]*\n(?P<recipe>(?:\t.*\n)*)",
+        makefile,
+        re.MULTILINE,
+    )
+    assert reset is not None
+    block = reset.group(0)
+    assert block.index("down -v --remove-orphans") < block.index("up -d --wait")
+    assert "--profile '*'" in block
+    assert "$(INFRA_PROFILE_ARGS)" in block
+    assert "$(SERVICES)" not in block
+
+
+def test_infra_reset_validates_profiles_before_destroying() -> None:
+    makefile = MAKEFILE_PATH.read_text(encoding="utf-8")
+    match = re.search(r"^infra-reset:([^\n]*)\n", makefile, re.MULTILINE)
+    assert match is not None
+    assert "check-infra-profiles" in match.group(1)
+
+
+def test_check_infra_profiles_fails_closed() -> None:
+    def run(value: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                "make",
+                "--no-print-directory",
+                "check-infra-profiles",
+                f"INFRA_PROFILES={value}",
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    for value in ("", "unknown", "storage unknown"):
+        result = run(value)
+        assert result.returncode != 0, value
+        assert "INFRA_PROFILES" in result.stderr
+
+    for value in ("storage", "streaming", "storage streaming"):
+        assert run(value).returncode == 0, value
+
+
+def test_infra_readme_documents_profiles_and_streaming() -> None:
+    readme = (REPO_ROOT / "infra" / "README.md").read_text(encoding="utf-8")
+    assert "INFRA_PROFILES" in readme
+    assert "SERVICES" in readme
+    assert "Redpanda" in readme
+    assert "infra.bootstrap_redpanda" in readme or "bootstrap_redpanda.py" in readme
 
 
 def test_infra_compose_is_recursive_and_guards_empty_env_file() -> None:

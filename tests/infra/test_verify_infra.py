@@ -16,6 +16,7 @@ from canadian_buildings.lakehouse.settings import (
     ENV_S3_REGION,
     RUNTIME_KEY_ENV_NAMES,
 )
+from canadian_buildings.streaming.settings import STREAMING_ENV_NAMES
 from infra.settings import ADMIN_ENV_NAMES
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[2]
@@ -26,6 +27,7 @@ WORKFLOW_PATH: Final = REPO_ROOT / ".github" / "workflows" / "infra-ci.yml"
 EXPECTED_PATHS: Final = {
     "infra/**",
     "src/canadian_buildings/lakehouse/**",
+    "src/canadian_buildings/streaming/**",
     "src/canadian_buildings/env_file.py",
     "ingestion/config/**",
     "tests/infra/**",
@@ -90,9 +92,13 @@ def _run_text(steps: list[dict[str, Any]]) -> str:
 def test_verify_infra_target_is_host_only_and_uses_authoritative_env() -> None:
     block = _target_block("verify-infra")
 
-    assert re.search(r"^verify-infra: check-infra check-infra-env$", block, re.MULTILINE)
+    assert re.search(
+        r"^verify-infra: check-infra check-infra-env check-infra-profiles$",
+        block,
+        re.MULTILINE,
+    )
     assert 'CANADIAN_BUILDINGS_ENV_FILE="$(INFRA_ENV_FILE)"' in block
-    assert "uv run --frozen pytest -m infra" in block
+    assert 'uv run --frozen pytest -m "infra and ($(INFRA_VERIFY_EXPR))"' in block
     assert "$(foreach key,$(INFRA_VERIFY_ENV_KEYS),-u $(key))" in block
     assert "env " in block
 
@@ -104,7 +110,15 @@ def test_verify_infra_target_is_host_only_and_uses_authoritative_env() -> None:
     assert "verify-infra" not in verify_raw
 
 
-def test_verify_env_keys_cover_admin_and_runtime_exports() -> None:
+def test_verify_infra_maps_profiles_to_live_markers() -> None:
+    makefile = _makefile()
+    assert "INFRA_PROFILES ?= storage streaming" in makefile
+    assert "INFRA_PROFILE_MARKER_storage := infra_storage" in makefile
+    assert "INFRA_PROFILE_MARKER_streaming := infra_streaming" in makefile
+    assert "INFRA_VERIFY_EXPR = " in makefile
+
+
+def test_verify_env_keys_cover_admin_runtime_and_streaming_exports() -> None:
     assert _make_var("INFRA_ADMIN_ENV_KEYS") == set(ADMIN_ENV_NAMES)
     assert _make_var("INFRA_RUNTIME_ENV_KEYS") == {
         *RUNTIME_KEY_ENV_NAMES,
@@ -113,8 +127,10 @@ def test_verify_env_keys_cover_admin_and_runtime_exports() -> None:
         ENV_CATALOG_URI,
         ENV_CATALOG_WAREHOUSE,
     }
+    assert _make_var("INFRA_STREAMING_ENV_KEYS") == set(STREAMING_ENV_NAMES)
     assert (
-        "INFRA_VERIFY_ENV_KEYS := $(INFRA_ADMIN_ENV_KEYS) $(INFRA_RUNTIME_ENV_KEYS)" in _makefile()
+        "INFRA_VERIFY_ENV_KEYS := $(INFRA_ADMIN_ENV_KEYS) "
+        "$(INFRA_RUNTIME_ENV_KEYS) $(INFRA_STREAMING_ENV_KEYS)" in _makefile()
     )
 
 
@@ -128,6 +144,8 @@ def test_pyproject_keeps_infra_out_of_the_offline_gate() -> None:
     data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
     config = data["tool"]["pytest"]["ini_options"]
     assert any(marker.startswith("infra:") for marker in config["markers"])
+    assert any(marker.startswith("infra_storage:") for marker in config["markers"])
+    assert any(marker.startswith("infra_streaming:") for marker in config["markers"])
     assert "-m 'not infra'" in config["addopts"]
 
 
@@ -190,6 +208,7 @@ def test_infra_ci_failure_logs_are_isolated() -> None:
         '[ -f "$CANADIAN_BUILDINGS_ENV_FILE" ]; then'
     ) in run_text
     assert "docker compose" in run_text
+    assert "--profile '*'" in run_text
     assert "-f infra/docker-compose.yml" in run_text
     assert '--env-file "$CANADIAN_BUILDINGS_ENV_FILE"' in run_text
     assert "ps" in run_text

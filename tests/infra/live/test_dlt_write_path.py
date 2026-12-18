@@ -34,7 +34,7 @@ from tests.infra.dlt_spike_support import (
 from canadian_buildings.lakehouse.clients import get_s3_client
 from canadian_buildings.lakehouse.settings import LakehouseSettings
 
-pytestmark = pytest.mark.infra
+pytestmark = [pytest.mark.infra, pytest.mark.infra_storage]
 
 CANDIDATE: Final = "destination"
 NAMESPACE: Final = f"{SPIKE_NAMESPACE_PREFIX}_{CANDIDATE}"
