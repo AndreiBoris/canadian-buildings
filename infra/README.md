@@ -4,9 +4,10 @@ doc_authority: fact
 
 # Local Infrastructure
 
-This directory defines the local-only Phase 1 storage and catalog stack. It is
-not a production deployment template. Runtime consumers use
-[`src/canadian_buildings/lakehouse/`](../src/canadian_buildings/lakehouse/settings.py);
+This directory defines the local-only Phase 1 storage/catalog and Phase 2
+streaming stack. It is not a production deployment template. Runtime consumers
+use [`src/canadian_buildings/lakehouse/`](../src/canadian_buildings/lakehouse/settings.py)
+and [`src/canadian_buildings/streaming/settings.py`](../src/canadian_buildings/streaming/settings.py);
 everything here is admin-only. The target system boundary is in
 [`docs/architecture.md`](../docs/architecture.md), and the phase plan is in
 [`docs/roadmap.md`](../docs/roadmap.md).
@@ -20,6 +21,7 @@ everything here is admin-only. The target system boundary is in
 | Postgres 18 | `127.0.0.1:5432` | Shared metadata DB with per-service owner roles. |
 | Lakekeeper | `127.0.0.1:8181` | Iceberg REST catalog; local `allowall` auth; bootstrap with `make infra-bootstrap-lakekeeper`. |
 | Lakekeeper migrate | none | One-shot; exits after migrations. |
+| Redpanda | `127.0.0.1:19092` | Local Kafka broker for Track B; bootstrap with `make infra-bootstrap INFRA_PROFILES=streaming`. |
 
 All host ports are bound to `127.0.0.1`. The `s3.local` name is a Compose
 network alias; add `127.0.0.1 s3.local` to `/etc/hosts` for host-side S3 access.
@@ -32,6 +34,33 @@ Lakekeeper runs with `LAKEKEEPER__AUTHZ_BACKEND: allowall`. That is a local
 development choice only. Keep `8181` on loopback, never put a reverse proxy in
 front of it, and replace `allowall` with OIDC plus OpenFGA or Cedar before any
 shared or production use.
+
+## Compose profiles
+
+`infra/docker-compose.yml` assigns every service to one logical profile:
+
+| Profile | Services |
+| --- | --- |
+| `storage` | `garage`, `postgres`, `lakekeeper-migrate`, `lakekeeper` |
+| `streaming` | `redpanda` |
+
+`INFRA_PROFILES` is a space-separated selection and defaults to
+`storage streaming`. `SERVICES` is an optional space-separated subset used by
+`infra-up` and `infra-logs` only. `infra-bootstrap`, `verify-infra`, and
+`infra-reset` are profile-scoped and ignore `SERVICES`:
+
+```bash
+make infra-up INFRA_PROFILES=storage
+make infra-up INFRA_PROFILES=streaming SERVICES=redpanda
+make infra-logs INFRA_PROFILES=streaming SERVICES=redpanda
+make infra-bootstrap INFRA_PROFILES=streaming
+make verify-infra INFRA_PROFILES=streaming
+```
+
+Empty or unknown `INFRA_PROFILES` values fail closed before Compose starts.
+`infra-down` always removes containers from every profile and keeps named
+volumes. `infra-reset` validates `INFRA_PROFILES`, removes every profile's
+volumes, and recreates only the selected profiles.
 
 ## Prerequisites
 
@@ -67,7 +96,8 @@ alone does not update an initialized database.
 
 ## Cold start
 
-Run these commands on the host, in order:
+Run these commands on the host, in order. The default `INFRA_PROFILES` starts
+the full storage and streaming stack:
 
 ```bash
 make host-venv
@@ -79,18 +109,32 @@ make infra-bootstrap
 make verify-infra
 ```
 
+Storage-only and streaming-only are the same sequence with a narrowed profile:
+
+```bash
+make infra-up INFRA_PROFILES=storage
+make infra-bootstrap INFRA_PROFILES=storage
+make verify-infra INFRA_PROFILES=storage
+
+make infra-up INFRA_PROFILES=streaming
+make infra-bootstrap INFRA_PROFILES=streaming
+make verify-infra INFRA_PROFILES=streaming
+```
+
 Expected: Garage, Postgres, and Lakekeeper become healthy; the
 `lakekeeper-migrate` container exits 0 after applying migrations; the Garage
 bootstrap assigns the single-node layout, creates `landing`, `warehouse`, and
 `serving`, imports the three scoped runtime keys, and installs the 30-day
 `landing` TTL. The Lakekeeper bootstrap then initializes the server and
 registers an active `warehouse` catalog using the static `warehouse_rw` key
-with STS and remote signing disabled. Both bootstraps are safe to rerun and
-become zero-mutation no-ops once converged.
+with STS and remote signing disabled. The Redpanda bootstrap creates or verifies
+`property_transactions` with one partition and replication factor one. All
+bootstraps are safe to rerun and become zero-mutation no-ops once converged.
 
 `make infra-bootstrap` deliberately does not start Compose; `make infra-up`
 does. `make verify-infra` is the live test tier and must run on the host, not
-inside `sbx`.
+inside `sbx`. Streaming-only verification does not require the `s3.local`
+`/etc/hosts` entry.
 
 ## Clean reset
 
@@ -102,11 +146,12 @@ make infra-bootstrap
 make verify-infra
 ```
 
-`make infra-reset` runs `docker compose down -v` and then
-`docker compose up -d --wait`, so the stack is back up before the bootstrap
-runs. It is destructive: it removes the Garage and Postgres named volumes;
-Lakekeeper state lives in `catalog_db`. It does not touch the `sbx` sandbox
-volume or repository files.
+`make infra-reset` runs `docker compose --profile '*' down -v` and then
+`docker compose up -d --wait` for the selected `INFRA_PROFILES`, so the stack is
+back up before the bootstrap runs. It is destructive: it removes every
+profile's named volumes, including the Redpanda data volume; Lakekeeper state
+lives in `catalog_db`. It does not touch the `sbx` sandbox volume or repository
+files.
 
 ## Lifecycle commands
 
@@ -115,15 +160,15 @@ volume or repository files.
 | `make host-venv` | host | `uv sync --frozen` creates or refreshes the host `.venv` from `uv.lock`. |
 | `make infra-env` | host | Merge-only generation of missing managed secrets in the shared env file. |
 | `make infra-env INFRA_ENV_ARGS=--force` | host | Rotates every managed secret; not idempotent. |
-| `make infra-up` | host | Starts Garage, Postgres 18, Lakekeeper, and the migrate container; waits for health. |
-| `make infra-down` | host | Stops containers and keeps named volumes. |
-| `make infra-reset` | host | Removes named volumes, then recreates and waits for the stack; destructive. |
-| `make infra-logs` | host | Follows logs; filter with `SERVICE=garage`, `SERVICE=postgres`, or `SERVICE=lakekeeper`. |
+| `make infra-up` | host | Starts the selected `INFRA_PROFILES` (optionally narrowed by `SERVICES`); waits for health. |
+| `make infra-down` | host | Stops containers from every profile and keeps named volumes. |
+| `make infra-reset` | host | Removes every profile's named volumes, then recreates the selected `INFRA_PROFILES`; destructive. |
+| `make infra-logs` | host | Follows logs for `INFRA_PROFILES`; narrow with `SERVICES=garage`, `SERVICES=postgres`, or `SERVICES=redpanda`. |
 | `make infra-bootstrap-garage` | host | Converges Garage layout, buckets, scoped keys, and `landing` lifecycle. |
 | `make infra-bootstrap-lakekeeper` | host | Bootstraps Lakekeeper and reconciles the `warehouse` catalog. |
-| `make infra-bootstrap` | host | Runs the Garage and Lakekeeper bootstraps in order; does not start Compose. |
+| `make infra-bootstrap` | host | Runs the selected profile bootstraps in order; does not start Compose. |
 | `make verify` | `sbx` | Offline quality gate, including `tests/infra/` with `-m 'not infra'`. |
-| `make verify-infra` | host | Live `@pytest.mark.infra` tests against the local stack. |
+| `make verify-infra` | host | Live profile-scoped `@pytest.mark.infra` tests against the local stack. |
 
 ## Manual verification
 
@@ -134,7 +179,7 @@ curl -sf http://127.0.0.1:8181/health
 curl -sf http://127.0.0.1:8181/management/v1/info
 curl -sf http://127.0.0.1:8181/management/v1/warehouse
 curl -sf "http://127.0.0.1:8181/catalog/v1/config?warehouse=warehouse"
-make infra-logs SERVICE=postgres
+make infra-logs SERVICES=postgres
 ```
 
 `/management/v1/info` reports `"bootstrapped": true`. The warehouse list
@@ -144,6 +189,24 @@ contains an active `warehouse` entry whose `storage-profile` has `flavor:
 `remote-signing-enabled: false`. The catalog config response has no
 remote-signing `sign` endpoint; static credentials mean no vended credentials
 are returned on table loads.
+
+For streaming, inspect the canonical topic without writing to it. Run `rpk`
+inside the container so a clean host does not need the Redpanda CLI installed:
+
+```bash
+docker compose --profile streaming \
+  --env-file "${CANADIAN_BUILDINGS_ENV_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/canadian-buildings/.env}" \
+  -f infra/docker-compose.yml exec redpanda \
+  rpk topic list --brokers redpanda:9092
+docker compose --profile streaming \
+  --env-file "${CANADIAN_BUILDINGS_ENV_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/canadian-buildings/.env}" \
+  -f infra/docker-compose.yml exec redpanda \
+  rpk topic describe property_transactions --brokers redpanda:9092
+```
+
+Expected: `property_transactions` exists with one partition and replication
+factor one. The live smoke test uses a separate ephemeral probe topic and never
+produces dummy rows into `property_transactions`.
 
 To inspect Garage directly, load the shared env file in a subshell and use the
 Admin API:
@@ -183,7 +246,7 @@ Compose or the live suite, so the shared env file is authoritative. Direct
 `docker compose` commands still give exported shell values precedence; use the
 same explicit `--env-file` or unset stale exports first.
 
-**Python settings resolver (`LakehouseSettings.from_env`, `AdminSettings.from_env`):**
+**Python settings resolver (`LakehouseSettings.from_env`, `AdminSettings.from_env`, `StreamingSettings.from_env`):**
 
 1. An explicit `environ` mapping wins, with an explicit `env_file` filling gaps.
 2. Otherwise, the process environment wins over `CANADIAN_BUILDINGS_ENV_FILE`.
@@ -193,6 +256,11 @@ same explicit `--env-file` or unset stale exports first.
    deterministic dummy values for every managed admin and runtime secret; real
    repo-local or XDG infra env files are not read. An explicit
    `CANADIAN_BUILDINGS_ENV_FILE` or `env_file` still wins.
+
+`STREAMING_KAFKA_BOOTSTRAP_SERVERS` and `STREAMING_CONSUMER_GROUP` are
+non-secret defaults, not managed secrets. `make infra-env` appends them from
+`.env.example` when missing but never generates or rotates them. Blank values
+fall back to `127.0.0.1:19092` and `canadian-buildings-track-b`.
 
 `make infra-env` is merge-only: existing non-placeholder values are preserved,
 missing template keys are appended, and the file is written atomically with
@@ -213,7 +281,13 @@ the shared XDG file; writing inside a worktree prints a warning because
   `http://s3.local:3900`, `path-style-access: true`, region `garage`,
   `sts-enabled: false`, `remote-signing-enabled: false`, and no `key-prefix`.
   The credential is the static `warehouse_rw` key.
-- Both bootstraps are safe to rerun and become zero-mutation no-ops once
+- **Redpanda** (`infra/bootstrap_redpanda.py`, Kafka admin API on
+  `127.0.0.1:19092`): creates or verifies the canonical `property_transactions`
+  topic with one partition and replication factor one. Existing topics with
+  different metadata fail closed instead of being repartitioned. The bootstrap
+  is a zero-mutation no-op once converged and prints a secret-free single-line
+  summary.
+- All bootstraps are safe to rerun and become zero-mutation no-ops once
   converged. They print secret-free summaries and never write secrets to disk.
 - S3 bucket versioning is not enabled. Iceberg snapshots provide table
   versioning; the `landing` bucket is intentionally ephemeral.
@@ -361,17 +435,18 @@ SeaweedFS is not implemented. The documented exit path is:
 
 | Tier | Location | Command | Contract |
 | --- | --- | --- | --- |
-| Offline | `tests/infra/` | `make verify` inside `sbx` | Unit and contract tests for settings, env generation, Compose config, bootstraps, clients, redaction, and the Makefile/workflow contract. Pytest excludes `-m infra`. |
-| Live | `tests/infra/live/` | `make verify-infra` on the host | `@pytest.mark.infra` tests for scoped S3 keys, bucket lifecycle, Postgres 18 role isolation, and the PyIceberg write to DuckDB read round trip. |
+| Offline | `tests/infra/` | `make verify` inside `sbx` | Unit and contract tests for settings, env generation, Compose profiles, bootstraps, clients, redaction, and the Makefile/workflow contract. Pytest excludes `-m infra`. |
+| Live | `tests/infra/live/` | `make verify-infra` on the host | Profile-scoped `@pytest.mark.infra` tests for scoped S3 keys, bucket lifecycle, Postgres 18 role isolation, the PyIceberg write to DuckDB read round trip, and Redpanda topic metadata plus probe produce/consume. |
 
-`tests/infra/live/conftest.py` fails closed unless `s3.local` resolves only to
-loopback. The live suite loads the shared env file through
-`CANADIAN_BUILDINGS_ENV_FILE` and ignores ambient exports. `.github/workflows/infra-ci.yml`
-runs the same host sequence on a path-filtered PR or `main` push:
-`make host-venv`, `/etc/hosts`, `make infra-env`, `make infra-up`,
-`make infra-bootstrap`, `make verify-infra`, then failure-log upload and
-teardown. Because this runbook lives under `infra/`, an edit here triggers that
-workflow.
+`tests/infra/live/conftest.py` fails closed only when a selected test belongs
+to the storage profile: `s3.local` must resolve to loopback. Streaming-only
+runs do not require the `/etc/hosts` entry. The live suite loads the shared env
+file through `CANADIAN_BUILDINGS_ENV_FILE` and ignores ambient exports.
+`.github/workflows/infra-ci.yml` runs the same host sequence on a path-filtered
+PR or `main` push: `make host-venv`, `/etc/hosts`, `make infra-env`,
+`make infra-up`, `make infra-bootstrap`, `make verify-infra`, then failure-log
+upload and teardown. Because this runbook lives under `infra/`, an edit here
+triggers that workflow.
 
 ## Security checklist
 
@@ -381,8 +456,8 @@ Before any shared or production deployment:
   Cedar.
 - [ ] Do not put a reverse proxy in front of Lakekeeper while `allowall` is
   active.
-- [ ] Keep Garage S3 (`3900`), Garage admin (`3903`), Postgres (`5432`), and
-  Lakekeeper (`8181`) on `127.0.0.1`.
+- [ ] Keep Garage S3 (`3900`), Garage admin (`3903`), Postgres (`5432`),
+  Lakekeeper (`8181`), and Redpanda (`19092`) on `127.0.0.1`.
 - [ ] Keep secrets in the shared env file; never commit a repo-local `.env`.
 - [ ] Confirm the warehouse profile keeps `sts-enabled` and
   `remote-signing-enabled` false and has no `key-prefix`.
@@ -399,6 +474,7 @@ Before any shared or production deployment:
 - [Target architecture](../docs/architecture.md)
 - [Roadmap](../docs/roadmap.md)
 - [Runtime settings](../src/canadian_buildings/lakehouse/settings.py)
+- [Streaming settings](../src/canadian_buildings/streaming/settings.py)
 - [Live infrastructure tests](../tests/infra/live)
 - [Infra CI workflow](../.github/workflows/infra-ci.yml)
 - [Repository README](../README.md)

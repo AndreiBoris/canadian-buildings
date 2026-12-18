@@ -5,6 +5,9 @@ description = "MLOps Canada construction data platform"
 requires-python = "==3.14.*"
 dependencies = [
   "boto3>=1.44,<2",
+  # Apache 2.0 Kafka client. Native CPython 3.14 wheels must resolve for macOS
+  # and Linux; the lock runs with --no-build, so no source build is allowed.
+  "confluent-kafka>=2.12,<3",
   # Apache 2.0 OSS dlt only; the commercial dltHub Iceberg destination toolkit
   # (dlt-plus) is never installed. No [filesystem] extra: s3fs pulls
   # aiobotocore, which caps botocore<1.43.118 and conflicts with boto3>=1.44.
@@ -37,6 +40,8 @@ xfail_strict = true
 filterwarnings = ["error"]
 markers = [
   "infra: live-container infrastructure tests; excluded from make verify",
+  "infra_storage: live tests requiring the storage profile (Garage, Postgres, Lakekeeper)",
+  "infra_streaming: live tests requiring the streaming profile (Redpanda)",
 ]
 
 [tool.ruff]

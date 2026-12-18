@@ -5,13 +5,20 @@ from __future__ import annotations
 import ipaddress
 import os
 import socket
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any, Protocol
 
 import pytest
 
 from canadian_buildings.env_file import ENV_FILE_ENV
 from canadian_buildings.lakehouse.settings import LakehouseSettings
+from canadian_buildings.streaming.settings import StreamingSettings
 from infra.settings import AdminSettings
+
+
+class _MarkedItem(Protocol):
+    def get_closest_marker(self, name: str) -> Any: ...
 
 
 @pytest.fixture(scope="session")
@@ -38,8 +45,17 @@ def admin_settings(infra_env_path: Path) -> AdminSettings:
     return AdminSettings.from_env(environ={}, env_file=infra_env_path)
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _preflight_s3_local() -> None:
+@pytest.fixture(scope="session")
+def streaming_settings(infra_env_path: Path) -> StreamingSettings:
+    """Load streaming settings from the env file, ignoring ambient exports."""
+    return StreamingSettings.from_env(environ={}, env_file=infra_env_path)
+
+
+def _preflight_s3_local(items: Iterable[_MarkedItem]) -> None:
+    """Fail closed only when a selected test belongs to the storage profile."""
+    if not any(item.get_closest_marker("infra_storage") for item in items):
+        return
+
     try:
         infos = socket.getaddrinfo("s3.local", 3900, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
@@ -57,3 +73,8 @@ def _preflight_s3_local() -> None:
             "s3.local must resolve only to loopback; add '127.0.0.1 s3.local' to "
             f"/etc/hosts (saw {', '.join(non_loopback)})"
         )
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _s3_local_preflight(request: pytest.FixtureRequest) -> None:
+    _preflight_s3_local(request.session.items)

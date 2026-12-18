@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env check-infra check-infra-env infra-up infra-down infra-reset infra-logs infra-bootstrap infra-bootstrap-garage infra-bootstrap-lakekeeper verify-infra lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env check-infra check-infra-env check-infra-profiles infra-up infra-down infra-reset infra-logs infra-bootstrap infra-bootstrap-garage infra-bootstrap-lakekeeper verify-infra lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -98,15 +98,16 @@ help:
 	  '  make host-venv    Sync the host .venv from uv.lock (uv sync --frozen; host only)' \
 	  '  make infra-env    Generate missing local infra secrets (merge-only; host only by default)' \
 	  '                    Use ENV_FILE=... to override the target; --force rotates (then infra-reset)' \
-	  '  make infra-up     Start Garage, Postgres 18, and Lakekeeper (host only)' \
-	  '  make infra-down   Stop the stack, keeping named volumes' \
-	  '  make infra-reset  Wipe volumes and recreate the stack (destructive)' \
-	  '  make infra-logs   Follow logs; set SERVICE=... to filter' \
+	  '  make infra-up     Start INFRA_PROFILES services (host only)' \
+	  '                    INFRA_PROFILES="storage streaming"; SERVICES="garage redpanda"' \
+	  '  make infra-down   Stop every profile, keeping named volumes' \
+	  '  make infra-reset  Wipe every profile volume and recreate INFRA_PROFILES (destructive)' \
+	  '  make infra-logs   Follow logs for INFRA_PROFILES and SERVICES' \
 	  '  make infra-bootstrap-garage  Assign layout, create buckets/keys, set landing TTL' \
 	  '  make infra-bootstrap-lakekeeper  Bootstrap Lakekeeper and register the warehouse catalog' \
 	  '                    Set LAKEKEEPER_BOOTSTRAP_ARGS=--sync-credential to rotate the stored key' \
-	  '  make infra-bootstrap  Run the Garage and Lakekeeper bootstraps in order (does not start the stack)' \
-	  '  make verify-infra Run live @pytest.mark.infra tests against the local stack (host only)' \
+	  '  make infra-bootstrap  Run the selected profile bootstraps (does not start the stack)' \
+	  '  make verify-infra Run live tests for INFRA_PROFILES (host only)' \
 	  '  See infra/README.md for the local infra runbook and security checklist' \
 	  '' \
 	  'Dependency lock:' \
@@ -363,6 +364,16 @@ infra-env:
 # .env is deliberately not selected here; runtime reads keep their own
 # default_env_file() hierarchy.
 INFRA_COMPOSE_FILE := $(REPO_ROOT)/infra/docker-compose.yml
+empty :=
+space := $(empty) $(empty)
+INFRA_PROFILES ?= storage streaming
+SERVICES ?=
+INFRA_PROFILE_ARGS = $(foreach profile,$(INFRA_PROFILES),--profile $(profile))
+INFRA_PROFILE_MARKER_storage := infra_storage
+INFRA_PROFILE_MARKER_streaming := infra_streaming
+INFRA_VERIFY_MARKERS = $(foreach profile,$(INFRA_PROFILES),$(INFRA_PROFILE_MARKER_$(profile)))
+INFRA_VERIFY_EXPR = $(subst $(space), or ,$(strip $(INFRA_VERIFY_MARKERS)))
+INFRA_VALID_PROFILES := storage streaming
 INFRA_ENV_FILE ?= $(or \
   $(strip $(ENV_FILE)), \
   $(strip $(CANADIAN_BUILDINGS_ENV_FILE)), \
@@ -374,7 +385,8 @@ INFRA_ENV_KEYS := GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN POSTGRES_SUPERUSER_PASSWO
 # ignore the admin URL and every runtime key that a stale shell could export.
 INFRA_ADMIN_ENV_KEYS := GARAGE_ADMIN_URL GARAGE_ADMIN_TOKEN GARAGE_RPC_SECRET POSTGRES_SUPERUSER_PASSWORD LAKEKEEPER_DB_PASSWORD DAGSTER_DB_PASSWORD MARQUEZ_DB_PASSWORD LAKEKEEPER__PG_ENCRYPTION_KEY
 INFRA_RUNTIME_ENV_KEYS := LAKEHOUSE_S3_ENDPOINT LAKEHOUSE_S3_REGION LAKEHOUSE_CATALOG_URI LAKEHOUSE_CATALOG_WAREHOUSE LANDING_RW_ACCESS_KEY_ID LANDING_RW_SECRET_ACCESS_KEY WAREHOUSE_RW_ACCESS_KEY_ID WAREHOUSE_RW_SECRET_ACCESS_KEY SERVING_RW_ACCESS_KEY_ID SERVING_RW_SECRET_ACCESS_KEY
-INFRA_VERIFY_ENV_KEYS := $(INFRA_ADMIN_ENV_KEYS) $(INFRA_RUNTIME_ENV_KEYS)
+INFRA_STREAMING_ENV_KEYS := STREAMING_KAFKA_BOOTSTRAP_SERVERS STREAMING_CONSUMER_GROUP
+INFRA_VERIFY_ENV_KEYS := $(INFRA_ADMIN_ENV_KEYS) $(INFRA_RUNTIME_ENV_KEYS) $(INFRA_STREAMING_ENV_KEYS)
 INFRA_COMPOSE = env $(foreach key,$(INFRA_ENV_KEYS),-u $(key)) docker compose --env-file "$(INFRA_ENV_FILE)" -f "$(INFRA_COMPOSE_FILE)"
 
 check-infra:
@@ -397,18 +409,32 @@ check-infra-env:
 	  exit 1; \
 	}
 
-infra-up: check-infra check-infra-env
-	$(INFRA_COMPOSE) up -d --wait --wait-timeout 180 --remove-orphans
+check-infra-profiles:
+	@set -eu; \
+	profiles="$(strip $(INFRA_PROFILES))"; \
+	if [ -z "$$profiles" ]; then \
+	  echo "error: INFRA_PROFILES is empty; choose from: $(INFRA_VALID_PROFILES)" >&2; \
+	  exit 1; \
+	fi; \
+	for profile in $$profiles; do \
+	  case "$$profile" in \
+	    storage|streaming) ;; \
+	    *) echo "error: unknown INFRA_PROFILES value '$$profile'; choose from: $(INFRA_VALID_PROFILES)" >&2; exit 1 ;; \
+	  esac; \
+	done
+
+infra-up: check-infra check-infra-env check-infra-profiles
+	$(INFRA_COMPOSE) $(INFRA_PROFILE_ARGS) up -d --wait --wait-timeout 180 --remove-orphans $(SERVICES)
 
 infra-down: check-infra check-infra-env
-	$(INFRA_COMPOSE) down --remove-orphans
+	$(INFRA_COMPOSE) --profile '*' down --remove-orphans
 
-infra-reset: check-infra check-infra-env
-	$(INFRA_COMPOSE) down -v --remove-orphans
-	$(INFRA_COMPOSE) up -d --wait --wait-timeout 180 --remove-orphans
+infra-reset: check-infra check-infra-env check-infra-profiles
+	$(INFRA_COMPOSE) --profile '*' down -v --remove-orphans
+	$(INFRA_COMPOSE) $(INFRA_PROFILE_ARGS) up -d --wait --wait-timeout 180 --remove-orphans
 
-infra-logs: check-infra check-infra-env
-	$(INFRA_COMPOSE) logs -f --tail=200 $(SERVICE)
+infra-logs: check-infra check-infra-env check-infra-profiles
+	$(INFRA_COMPOSE) $(INFRA_PROFILE_ARGS) logs -f --tail=200 $(SERVICES)
 
 # Idempotent Garage layout, bucket, scoped-key, and landing-TTL bootstrap.
 # Host-only; reads the same shared env file as Compose.
@@ -424,18 +450,25 @@ LAKEKEEPER_BOOTSTRAP_ARGS ?=
 infra-bootstrap-lakekeeper: check-infra check-infra-env
 	@cd "$(REPO_ROOT)" && uv run --frozen python -m infra.bootstrap_lakekeeper --env-file "$(INFRA_ENV_FILE)" $(LAKEKEEPER_BOOTSTRAP_ARGS)
 
-# Run both bootstraps in order. This deliberately does not start Compose.
-infra-bootstrap: check-infra check-infra-env
-	@cd "$(REPO_ROOT)" && $(MAKE) --no-print-directory infra-bootstrap-garage
-	@cd "$(REPO_ROOT)" && $(MAKE) --no-print-directory infra-bootstrap-lakekeeper
+# Run the selected profile bootstraps in order. This deliberately does not
+# start Compose. SERVICES is intentionally ignored: bootstraps are
+# profile-scoped, not service-scoped.
+infra-bootstrap: check-infra check-infra-env check-infra-profiles
+	@cd "$(REPO_ROOT)" && if [ -n "$(filter storage,$(INFRA_PROFILES))" ]; then \
+	  $(MAKE) --no-print-directory infra-bootstrap-garage && \
+	  $(MAKE) --no-print-directory infra-bootstrap-lakekeeper; \
+	fi
+	@cd "$(REPO_ROOT)" && if [ -n "$(filter streaming,$(INFRA_PROFILES))" ]; then \
+	  uv run --frozen python -m infra.bootstrap_redpanda --env-file "$(INFRA_ENV_FILE)"; \
+	fi
 
-# Live Phase 1 contract. Host-only because it needs the Compose stack, the
-# shared env file, and 127.0.0.1 s3.local in /etc/hosts. Ambient exports are
-# unset so the env file, not the caller's shell, supplies every credential.
-verify-infra: check-infra check-infra-env
+# Live Phase 2 contract. Host-only because it needs the Compose stack and the
+# shared env file. Ambient exports are unset so the env file, not the caller's
+# shell, supplies every credential. The marker expression is profile-scoped.
+verify-infra: check-infra check-infra-env check-infra-profiles
 	@cd "$(REPO_ROOT)" && env $(foreach key,$(INFRA_VERIFY_ENV_KEYS),-u $(key)) \
 	  CANADIAN_BUILDINGS_ENV_FILE="$(INFRA_ENV_FILE)" \
-	  uv run --frozen pytest -m infra
+	  uv run --frozen pytest -m "infra and ($(INFRA_VERIFY_EXPR))"
 
 # Lock resolution never runs on the host. The Python-enabled uv image supplies
 # the interpreter that `uv lock` needs; the tmpfs keeps /tmp writable.

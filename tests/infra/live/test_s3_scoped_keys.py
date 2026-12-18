@@ -12,7 +12,7 @@ from botocore.exceptions import ClientError
 from canadian_buildings.lakehouse.clients import get_s3_client
 from canadian_buildings.lakehouse.settings import RUNTIME_ROLES, LakehouseSettings, S3Role
 
-pytestmark = pytest.mark.infra
+pytestmark = [pytest.mark.infra, pytest.mark.infra_storage]
 
 PROBE_PREFIX = "_verify_infra"
 

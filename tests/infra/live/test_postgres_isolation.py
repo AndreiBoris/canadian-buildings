@@ -11,7 +11,7 @@ from psycopg import sql
 
 from infra.settings import AdminSettings, PostgresAdminSettings
 
-pytestmark = pytest.mark.infra
+pytestmark = [pytest.mark.infra, pytest.mark.infra_storage]
 
 POSTGRES_HOST: Final = "127.0.0.1"
 POSTGRES_PORT: Final = 5432

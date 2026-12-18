@@ -26,7 +26,7 @@ from canadian_buildings.lakehouse.clients import (
 )
 from canadian_buildings.lakehouse.settings import LakehouseSettings
 
-pytestmark = pytest.mark.infra
+pytestmark = [pytest.mark.infra, pytest.mark.infra_storage]
 
 NAMESPACE: Final = "smoke_test"
 TABLE_NAME: Final = "dim_data_sources"

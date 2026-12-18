@@ -10,7 +10,7 @@ import pytest
 from infra.bootstrap_garage import GarageAdminClient
 from infra.settings import AdminSettings
 
-pytestmark = pytest.mark.infra
+pytestmark = [pytest.mark.infra, pytest.mark.infra_storage]
 
 
 @pytest.fixture(scope="module")
