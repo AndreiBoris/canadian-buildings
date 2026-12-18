@@ -1,0 +1,40 @@
+"""Typed failures for the shared Track A ingestion runtime.
+
+Messages on these exceptions are credential-free by construction: every raise
+site passes the underlying text through ``redact_secrets`` and uses
+``from None`` so a traceback cannot re-expose the original error.
+"""
+
+from __future__ import annotations
+
+
+class IngestError(RuntimeError):
+    """Base class for Track A failures that are safe to print."""
+
+
+class IngestConfigError(IngestError):
+    """A required runtime setting is missing, invalid, or unsafe."""
+
+
+class OfflineModeError(IngestError):
+    """An offline run attempted to reach an upstream HTTP endpoint."""
+
+
+class EnvelopeCollisionError(IngestError):
+    """An upstream row already carries a reserved Track A envelope column."""
+
+
+class HttpError(IngestError):
+    """An upstream HTTP request failed after the configured retry budget."""
+
+
+class LandingCacheError(IngestError):
+    """A landing-bucket operation failed; the message is credential-free."""
+
+
+class DestinationError(RuntimeError):
+    """A raw-Iceberg write failed; the message is credential-free.
+
+    Deliberately not an ``IngestError``: dlt's retry loop must treat it as an
+    ordinary load failure, while the CLI must not mistake it for bad config.
+    """
