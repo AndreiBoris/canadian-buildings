@@ -1,0 +1,72 @@
+"""Pluggable Track A adapter interface.
+
+Municipal (``#99``) and StatCan (``#100``) adapters implement ``TrackAAdapter``
+and register themselves; the shared runtime owns transport policy, landing
+caching, the provenance envelope, and the Iceberg write path.
+
+Adapters yield one ``AdapterBatch`` per upstream feed so a source that unions
+several feeds (Toronto Active + Cleared, ODB shards) can tag each row with its
+own ``_source_url`` while sharing ``_source_id``, ``_batch_id``, and
+``_ingested_at``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+from .envelope import TrackADataOrigin
+from .http import HttpClient
+from .landing import LandingCache
+
+
+@dataclass(frozen=True)
+class SourceSpec:
+    """Stable identity and target table for one configured source."""
+
+    source_id: str
+    source_url: str
+    table_name: str
+    city: str | None = None
+
+
+@dataclass(frozen=True)
+class AdapterBatch:
+    """One upstream feed's rows plus the URL those rows came from."""
+
+    source_url: str
+    rows: Iterable[Mapping[str, Any]]
+
+
+@dataclass(frozen=True)
+class AdapterContext:
+    """Run-scoped dependencies handed to an adapter.
+
+    ``http`` and ``landing`` are ``None`` in fixture mode. That makes an
+    accidental live request a type error rather than a network call that only
+    a test guard would catch.
+    """
+
+    spec: SourceSpec
+    offline: bool
+    data_origin: TrackADataOrigin
+    batch_id: str
+    ingested_at: datetime
+    http: HttpClient | None
+    landing: LandingCache | None
+    fixtures_root: Path
+
+
+class TrackAAdapter(Protocol):
+    """Protocol implemented by every Track A source adapter."""
+
+    def spec(self) -> SourceSpec:
+        """Return the source identity and target raw table."""
+        ...
+
+    def batches(self, context: AdapterContext) -> Iterable[AdapterBatch]:
+        """Yield raw, unrenamed rows grouped by upstream feed."""
+        ...
