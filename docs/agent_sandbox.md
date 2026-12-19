@@ -6,8 +6,8 @@ doc_authority: fact
 
 > **Temporary harness:** `sbx` is a development-only environment slated for
 > extraction into a separate repository. Do not expand it to run runtime
-> infrastructure. Garage, Postgres, and Lakekeeper run from the host `.venv`
-> through the targets documented in [`infra/README.md`](../infra/README.md).
+> infrastructure. Garage, Postgres, Lakekeeper, and Redpanda are managed through
+> the host targets documented in [`infra/README.md`](../infra/README.md).
 
 ## Main Usage
 
@@ -89,11 +89,11 @@ make sbx-new SBX_RM_FLAGS=--force
 | `make uv-lock-digest` | prints the lock-stage Python-enabled `uv` index digest for review |
 | `make host-venv` | `uv sync --frozen` on the host; creates or refreshes the host `.venv` from `uv.lock` |
 | `make infra-env` | `uv run --frozen python -m infra.env_gen` on the host; `"$VENV_PYTHON" -m infra.env_gen` inside sbx only with an explicit `ENV_FILE` (uv would sync a project `.venv` in the mount); merge-only local infra secrets, written outside the worktree by default |
-| `make infra-up` / `infra-down` / `infra-reset` / `infra-logs` | Host-only Compose lifecycle for Garage, Postgres 18, and Lakekeeper; see `infra/README.md` |
+| `make infra-up` / `infra-down` / `infra-reset` / `infra-logs` | Host-only Compose lifecycle for Garage, Postgres 18, Lakekeeper, and Redpanda, selected by `INFRA_PROFILES` (default `storage streaming`); see `infra/README.md` |
 | `make infra-bootstrap-garage` | Host-only `uv run --frozen python -m infra.bootstrap_garage --env-file "$(INFRA_ENV_FILE)"`; idempotent Garage layout, buckets, scoped keys, and `landing` TTL |
 | `make infra-bootstrap-lakekeeper` | Host-only `uv run --frozen python -m infra.bootstrap_lakekeeper --env-file "$(INFRA_ENV_FILE)"`; idempotent Lakekeeper bootstrap and `warehouse` catalog registration; `LAKEKEEPER_BOOTSTRAP_ARGS=--sync-credential` rotates the stored key |
-| `make infra-bootstrap` | Host-only; runs `infra-bootstrap-garage` then `infra-bootstrap-lakekeeper` in order without starting Compose |
-| `make verify-infra` | Host-only; runs the live `@pytest.mark.infra` suite against the local Compose stack and shared env file |
+| `make infra-bootstrap` | Host-only; runs the `storage` bootstraps (Garage then Lakekeeper) and, when `streaming` is selected, `python -m infra.bootstrap_redpanda`, without starting Compose |
+| `make verify-infra` | Host-only; runs the live `@pytest.mark.infra` suite for the selected `INFRA_PROFILES` against the local Compose stack and shared env file |
 | `make contracts` | regenerates the committed `contracts/*.schema.json` files from the Pydantic config models (sandbox-aware) |
 | `make sbx` | re-attaches when the hash stamp and sandbox match; otherwise runs `sbx-new` |
 | `make sbx-new` | `sbx-settings` → `sbx-rm` (WAL flush) → stamp → `SBX_KIT_BUILDER=sandbox sbx run --name opencode-worktrees opencode .` |

@@ -156,12 +156,14 @@ PRs never wait on a path-filtered required check.
 
 `.github/workflows/infra-ci.yml` runs the live infrastructure tier on
 path-filtered pull requests and `main` pushes: `infra/**`,
-`src/canadian_buildings/lakehouse/**`, `src/canadian_buildings/env_file.py`,
-`ingestion/config/**`, `tests/infra/**`, `pyproject.toml`, `uv.lock`, `Makefile`,
-and the workflow itself. It creates the host `.venv` with `make host-venv`, maps
-`s3.local` to loopback in `/etc/hosts`, points `CANADIAN_BUILDINGS_ENV_FILE` at a
-runner-temp file, then runs `make infra-env`, `make infra-up`,
-`make infra-bootstrap`, and `make verify-infra`. On failure it uploads the
+`src/canadian_buildings/lakehouse/**`, `src/canadian_buildings/streaming/**`,
+`src/canadian_buildings/env_file.py`, `ingestion/config/**`, `tests/infra/**`,
+`pyproject.toml`, `uv.lock`, `Makefile`, and the workflow itself. It creates the
+host `.venv` with `make host-venv`, maps `s3.local` to loopback in `/etc/hosts`,
+points `CANADIAN_BUILDINGS_ENV_FILE` at a runner-temp file, then runs
+`make infra-env`, `make infra-up`, `make infra-bootstrap`, and
+`make verify-infra`. The default `INFRA_PROFILES` is `storage streaming`, so the
+run also starts and bootstraps Redpanda. On failure it uploads the
 `infra-ci-logs` artifact; teardown runs `make infra-down` on every outcome. The
 job uses `contents: read` and no repository secrets.
 
