@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+import canadian_buildings.ingest.registry as registry
 from canadian_buildings.lakehouse.settings import LakehouseSettings, ScopedKey
 
 
@@ -42,6 +43,12 @@ def no_network(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list
     monkeypatch.setattr(socket, "getaddrinfo", _blocked("getaddrinfo"))
     yield attempts
     assert attempts == [], f"outbound network attempts: {attempts}"
+
+
+@pytest.fixture(autouse=True)
+def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every ingest test a private adapter registry."""
+    monkeypatch.setattr(registry, "_ADAPTERS", {})
 
 
 @pytest.fixture

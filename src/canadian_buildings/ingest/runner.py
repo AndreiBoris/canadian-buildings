@@ -225,7 +225,7 @@ def _run_one(
                 table=spec.table_name,
                 error=catalog_error or "Iceberg catalog is unavailable",
             )
-        if mode == "live":
+        if mode == "live" and spec.uses_landing:
             cache = landing_factory(settings, http=http)
         context = AdapterContext(
             spec=spec,

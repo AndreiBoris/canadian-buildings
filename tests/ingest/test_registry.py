@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from tests.ingest.fakes import StubAdapter, rows_adapter
 
-import canadian_buildings.ingest.registry as registry
 from canadian_buildings.ingest.adapters import AdapterBatch
 from canadian_buildings.ingest.errors import IngestConfigError
 from canadian_buildings.ingest.registry import (
@@ -13,12 +12,6 @@ from canadian_buildings.ingest.registry import (
     register_adapter,
     registered_adapters,
 )
-
-
-@pytest.fixture(autouse=True)
-def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give every test a private registry so global state never leaks."""
-    monkeypatch.setattr(registry, "_ADAPTERS", {})
 
 
 def test_registered_adapters_is_a_snapshot_copy() -> None:

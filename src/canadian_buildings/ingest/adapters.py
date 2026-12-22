@@ -31,6 +31,9 @@ class SourceSpec:
     source_url: str
     table_name: str
     city: str | None = None
+    # Live sources that never cache an upstream archive set this false so the
+    # runner does not request a ``landing_rw`` client they will not use.
+    uses_landing: bool = True
 
 
 @dataclass(frozen=True)
@@ -45,9 +48,10 @@ class AdapterBatch:
 class AdapterContext:
     """Run-scoped dependencies handed to an adapter.
 
-    ``http`` and ``landing`` are ``None`` in fixture mode. That makes an
-    accidental live request a type error rather than a network call that only
-    a test guard would catch.
+    ``http`` and ``landing`` are ``None`` in fixture mode. ``landing`` is also
+    ``None`` in live mode for a source whose ``SourceSpec.uses_landing`` is
+    false. That makes an accidental live request a type error rather than a
+    network call that only a test guard would catch.
     """
 
     spec: SourceSpec

@@ -129,6 +129,17 @@ def test_pacing_is_applied_between_calls_not_retries() -> None:
     assert sleeps == [1.0, 0.75]
 
 
+def test_per_request_pacing_override_is_honored() -> None:
+    sleeps: list[float] = []
+    handler, _ = _sequence([httpx.Response(200), httpx.Response(200)])
+
+    with _client(handler, sleep=sleeps.append) as client:
+        client.request(URL, pacing_interval_ms=500)
+        client.request(URL, pacing_interval_ms=500)
+
+    assert sleeps == [0.5]
+
+
 def test_exhausted_retries_raise_status_only_error() -> None:
     sleeps: list[float] = []
     handler, calls = _sequence([httpx.Response(503, content=b"internal-error-body")])
