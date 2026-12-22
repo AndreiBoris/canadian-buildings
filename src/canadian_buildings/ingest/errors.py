@@ -32,6 +32,15 @@ class LandingCacheError(IngestError):
     """A landing-bucket operation failed; the message is credential-free."""
 
 
+class SourceFormatError(IngestError):
+    """An upstream archive or geometry does not match the configured format.
+
+    Raised instead of guessing: a wrong archive member, a mismatched CRS, or an
+    unreadable geometry must fail that source rather than silently load rows
+    with shifted columns or invented geometry.
+    """
+
+
 class DestinationError(RuntimeError):
     """A raw-Iceberg write failed; the message is credential-free.
 

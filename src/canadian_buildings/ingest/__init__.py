@@ -20,6 +20,7 @@ from .errors import (
     IngestError,
     LandingCacheError,
     OfflineModeError,
+    SourceFormatError,
 )
 from .http import HttpClient, HttpPolicy, http_policy
 from .iceberg_destination import (
@@ -42,6 +43,12 @@ from .municipal import (
 )
 from .registry import get_adapter, register_adapter, registered_adapters
 from .runner import RunSummary, SourceResult, new_batch_id, run_sources, utcnow
+from .statcan import (
+    StatcanOdaAdapter,
+    StatcanOdbAdapter,
+    register_statcan_adapters,
+    statcan_table_name,
+)
 
 __all__ = [
     "ENVELOPE_COLUMNS",
@@ -67,8 +74,11 @@ __all__ = [
     "OfflineModeError",
     "RawIcebergDestination",
     "RunSummary",
+    "SourceFormatError",
     "SourceResult",
     "SourceSpec",
+    "StatcanOdaAdapter",
+    "StatcanOdbAdapter",
     "TrackAAdapter",
     "TrackADataOrigin",
     "apply_envelope",
@@ -83,10 +93,12 @@ __all__ = [
     "new_batch_id",
     "register_adapter",
     "register_builtin_adapters",
+    "register_statcan_adapters",
     "registered_adapters",
     "resolve_data_mode",
     "resolve_pipelines_dir",
     "run_sources",
+    "statcan_table_name",
     "utcnow",
     "write_rows",
 ]
