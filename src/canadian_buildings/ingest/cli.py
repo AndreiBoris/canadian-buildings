@@ -31,6 +31,7 @@ from .iceberg_destination import (
 )
 from .landing import LandingCache
 from .modes import resolve_data_mode
+from .municipal import register_builtin_adapters
 from .registry import registered_adapters
 from .runner import RunSummary, new_batch_id, run_sources, utcnow
 
@@ -112,6 +113,22 @@ def main(
     ``APP_USER_AGENT`` because no HTTP client is constructed.
     """
     args = build_parser().parse_args(argv)
+
+    # Explicit adapters are a test/embedding seam: never mutate the process
+    # registry for them. Built-ins are registered only when the CLI owns the
+    # registry, before --list-sources so discovery sees all three cities.
+    if args.list_sources and adapters is not None:
+        print(_list_sources(adapters))
+        return 0
+
+    try:
+        resolved_config = config if config is not None else load_ingestion_config()
+        if adapters is None:
+            register_builtin_adapters(resolved_config)
+    except (IngestError, ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
     registry = dict(registered_adapters() if adapters is None else adapters)
 
     if args.list_sources:
@@ -141,7 +158,6 @@ def main(
         env = resolve_environ(environ)
         mode = resolve_data_mode(offline=args.offline, environ=env)
         pipelines_dir = resolve_pipelines_dir(args.pipelines_dir, env)
-        resolved_config = config if config is not None else load_ingestion_config()
         # Pass the original mapping, not ``env``: handing ``os.environ`` to
         # ``from_env`` short-circuits ``resolve_environ`` and skips
         # CANADIAN_BUILDINGS_ENV_FILE, .env, XDG .env, and sbx dummy defaults.

@@ -13,7 +13,7 @@ import pytest
 from tests.ingest.fakes import FakeCatalog, StubAdapter, failing_adapter, rows_adapter
 
 from canadian_buildings.config import load_ingestion_config
-from canadian_buildings.ingest.adapters import AdapterBatch, AdapterContext
+from canadian_buildings.ingest.adapters import AdapterBatch, AdapterContext, SourceSpec
 from canadian_buildings.ingest.errors import IngestError
 from canadian_buildings.ingest.iceberg_destination import (
     INGEST_NAMESPACE,
@@ -272,6 +272,39 @@ def test_summary_json_is_stable_and_machine_readable(
     assert payload["results"][0]["table"] == "permits_raw"
     assert payload["results"][0]["rows"] == 1
     assert payload["results"][0]["landing"] == []
+
+
+def test_source_without_landing_never_constructs_landing_cache(
+    settings: LakehouseSettings,
+    tmp_path: Path,
+) -> None:
+    def raising(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("source declared uses_landing=False")
+
+    source = SourceSpec(
+        source_id="no_landing",
+        source_url="https://example.invalid/no-landing",
+        table_name="no_landing_raw",
+        uses_landing=False,
+    )
+    adapter = StubAdapter(
+        source=source,
+        batch_factory=lambda context: [
+            AdapterBatch(source_url=source.source_url, rows=[{"a": "1"}])
+        ],
+    )
+
+    summary = _run(
+        [adapter],
+        settings,
+        FakeCatalog(),
+        tmp_path,
+        mode="live",
+        landing_factory=raising,
+    )
+
+    assert summary.results[0].status == "succeeded"
+    assert adapter.seen[0].landing is None
 
 
 def test_empty_batch_succeeds_without_creating_a_table(

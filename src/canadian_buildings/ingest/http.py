@@ -89,9 +89,14 @@ class HttpClient:
         url: str,
         *,
         headers: Mapping[str, str] | None = None,
+        pacing_interval_ms: int | None = None,
     ) -> httpx.Response:
-        """Perform a GET and return the buffered response."""
-        self._pace()
+        """Perform a GET and return the buffered response.
+
+        ``pacing_interval_ms`` lets an adapter honor a per-source pacing policy
+        from ``cities.yaml`` without changing the shared global default.
+        """
+        self._pace(pacing_interval_ms)
         return self._send(url, headers=headers, sink=None)
 
     def stream_to(
@@ -122,10 +127,13 @@ class HttpClient:
     def __exit__(self, *exc_info: object) -> None:
         self.close()
 
-    def _pace(self) -> None:
+    def _pace(self, pacing_interval_ms: int | None = None) -> None:
+        interval_ms = (
+            self._policy.pacing_interval_ms if pacing_interval_ms is None else pacing_interval_ms
+        )
         now = self._clock()
         if self._last_call is not None:
-            wait = self._policy.pacing_interval_ms / 1000.0 - (now - self._last_call)
+            wait = interval_ms / 1000.0 - (now - self._last_call)
             if wait > 0:
                 self._sleep(wait)
                 now = self._clock()
