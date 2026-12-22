@@ -34,6 +34,7 @@ from .modes import resolve_data_mode
 from .municipal import register_builtin_adapters
 from .registry import registered_adapters
 from .runner import RunSummary, new_batch_id, run_sources, utcnow
+from .statcan import register_statcan_adapters
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -125,6 +126,7 @@ def main(
         resolved_config = config if config is not None else load_ingestion_config()
         if adapters is None:
             register_builtin_adapters(resolved_config)
+            register_statcan_adapters(resolved_config)
     except (IngestError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -30,6 +30,13 @@ EXPECTED_TABLES = {
     "brampton_building_permits": "brampton_permits_raw",
     "kitchener_building_permits": "kitchener_permits_raw",
 }
+# #100 adds the federal StatCan adapters to the built-in set, so CLI discovery
+# and no-source runs cover both producers.
+STATCAN_TABLES = {
+    "statcan_oda_v1_on": "statcan_oda_raw",
+    "statcan_odb_v3_on": "statcan_odb_raw",
+}
+BUILTIN_TABLES = {**EXPECTED_TABLES, **STATCAN_TABLES}
 
 
 def _destination_factory(catalog: FakeCatalog):
@@ -124,7 +131,7 @@ def test_list_sources_discovers_builtins(
     payload = json.loads(capsys.readouterr().out)
     assert exit_code == 0
     assert {source["source_id"]: source["table"] for source in payload["sources"]} == (
-        EXPECTED_TABLES
+        BUILTIN_TABLES
     )
 
 
@@ -161,7 +168,7 @@ def test_list_sources_survives_corrupt_env_file_with_builtins(
     assert set(EXPECTED_TABLES) <= {source["source_id"] for source in payload["sources"]}
 
 
-def test_offline_cli_runs_all_three_builtins(
+def test_offline_cli_runs_all_builtins(
     settings: LakehouseSettings,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -176,11 +183,13 @@ def test_offline_cli_runs_all_three_builtins(
 
     payload = json.loads(capsys.readouterr().out)
     assert exit_code == 0
-    assert [result["status"] for result in payload["results"]] == ["succeeded"] * 3
-    assert {result["source_id"]: result["table"] for result in payload["results"]} == (
-        EXPECTED_TABLES
+    assert [result["status"] for result in payload["results"]] == ["succeeded"] * len(
+        BUILTIN_TABLES
     )
-    for table_name in EXPECTED_TABLES.values():
+    assert {result["source_id"]: result["table"] for result in payload["results"]} == (
+        BUILTIN_TABLES
+    )
+    for table_name in BUILTIN_TABLES.values():
         table = catalog.tables[f"{INGEST_NAMESPACE}.{table_name}"]
         assert sum(appended.num_rows for appended in table.appended) == 3
         assert {
@@ -190,7 +199,7 @@ def test_offline_cli_runs_all_three_builtins(
         } == {"synthetic"}
 
 
-def test_use_fixtures_true_cli_runs_all_three_builtins(
+def test_use_fixtures_true_cli_runs_all_builtins(
     settings: LakehouseSettings,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -206,9 +215,11 @@ def test_use_fixtures_true_cli_runs_all_three_builtins(
 
     payload = json.loads(capsys.readouterr().out)
     assert exit_code == 0
-    assert [result["status"] for result in payload["results"]] == ["succeeded"] * 3
+    assert [result["status"] for result in payload["results"]] == ["succeeded"] * len(
+        BUILTIN_TABLES
+    )
     assert set(catalog.tables) == {
-        f"{INGEST_NAMESPACE}.{table_name}" for table_name in EXPECTED_TABLES.values()
+        f"{INGEST_NAMESPACE}.{table_name}" for table_name in BUILTIN_TABLES.values()
     }
 
 

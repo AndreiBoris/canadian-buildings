@@ -1,3 +1,7 @@
 project-includes = ["src", "tests", "development/docs_bot", "producer", "infra"]
 search-path = ["src", "development", "."]
 python-version = "3.14"
+# shapely 2.2 ships annotations but no PEP 561 ``py.typed`` marker, so treat it
+# as untyped instead of installing the stale shapely-1.x ``types-shapely``
+# stubs. Everything else stays strictly checked.
+replace-imports-with-any = ["shapely", "shapely.*"]
