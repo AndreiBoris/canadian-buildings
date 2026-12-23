@@ -38,6 +38,13 @@ The versions, download URLs, CRS, and licence metadata above are codified in
 `ingestion/config/federal_sources.yaml` and validated against
 `contracts/federal_sources.schema.json`.
 
+The Track A adapters under `src/canadian_buildings/ingest/statcan/` consume
+those entries directly: the ODB adapter reads all three Ontario shards, the ODA
+adapter reads the single Ontario zip, both keep source values verbatim and
+filter rows to the enabled city `csduid`s, and ODB geometry is stored as
+`MULTIPOLYGON Z` WKT in `geom_wkt` (decoded with `shapely`, without the GDAL
+stack).
+
 ### Verified Download URLs (Ontario)
 
 - **ODB v3 landing page:** `https://www150.statcan.gc.ca/n1/pub/34-26-0001/342600012018001-eng.htm`
