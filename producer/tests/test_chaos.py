@@ -18,7 +18,7 @@ from producer.chaos import (
     duplicate,
     late_arriving,
 )
-from producer.generator import generate, to_json
+from producer.generator import SOURCE_ID_BACKFILL, generate, to_json
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,6 +79,13 @@ def test_transforms_do_not_mutate_input() -> None:
     late_arriving(records, index=0)
     bad_schema(records, index=0)
     assert records == snapshot
+
+
+def test_chaos_preserves_backfill_source_id_for_untouched_records() -> None:
+    records = generate(count=2, seed=1, source_id=SOURCE_ID_BACKFILL)
+    result = late_arriving(records, index=1)
+    assert result[0]["_source_id"] == SOURCE_ID_BACKFILL
+    assert result[1]["_source_id"] == CHAOS_SOURCE_ID
 
 
 @pytest.mark.parametrize("index", [0, -1, 99])

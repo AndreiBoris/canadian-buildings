@@ -10,16 +10,15 @@ Standard library only: no network, no DuckDB, no Redpanda.
 
 from __future__ import annotations
 
-import argparse
 import json
 import random
-import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Final
 
 DATA_ORIGIN: Final = "synthetic"
-SOURCE_ID: Final = "producer_stream"
+SOURCE_ID_STREAM: Final = "producer_stream"
+SOURCE_ID_BACKFILL: Final = "producer_backfill"
+SOURCE_ID: Final = SOURCE_ID_STREAM
 MIN_COUNT: Final = 1
 MAX_COUNT: Final = 1000
 DEFAULT_COUNT: Final = 5
@@ -64,13 +63,21 @@ def _sale_price(rng: random.Random) -> int:
     return rng.randrange(150_000, 1_500_000, 1_000)
 
 
-def generate(count: int = DEFAULT_COUNT, seed: int = DEFAULT_SEED) -> list[dict[str, object]]:
+def generate(
+    count: int = DEFAULT_COUNT,
+    seed: int = DEFAULT_SEED,
+    source_id: str = SOURCE_ID,
+) -> list[dict[str, object]]:
     """Return ``count`` deterministic synthetic transactions for ``seed``.
 
-    The same ``(count, seed)`` pair always yields byte-identical records.
+    The same ``(count, seed, source_id)`` triple always yields byte-identical
+    records. ``source_id`` is mode-scoped: ``producer_stream`` for stdout and
+    stream, ``producer_backfill`` for backfill.
     """
     if not MIN_COUNT <= count <= MAX_COUNT:
         raise ValueError(f"count must be between {MIN_COUNT} and {MAX_COUNT}, got {count}")
+    if not source_id.strip():
+        raise ValueError("source_id must be non-empty")
 
     rng = random.Random(seed)
     batch_id = f"batch-{seed:08x}-{count:04d}"
@@ -90,7 +97,7 @@ def generate(count: int = DEFAULT_COUNT, seed: int = DEFAULT_SEED) -> list[dict[
                 "encumbrances": [],
                 "deed_covenants_or_notes": None,
                 "_data_origin": DATA_ORIGIN,
-                "_source_id": SOURCE_ID,
+                "_source_id": source_id,
                 "_batch_id": batch_id,
             }
         )
@@ -103,31 +110,10 @@ def to_json(records: list[dict[str, object]]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="python -m producer",
-        description="Emit deterministic synthetic property transactions (offline only).",
-    )
-    parser.add_argument("--count", type=int, default=DEFAULT_COUNT)
-    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    parser.add_argument(
-        "--out",
-        type=Path,
-        default=None,
-        help="Write JSON here instead of stdout.",
-    )
-    args = parser.parse_args(argv)
+    """Delegate to the mode-aware CLI while keeping this module entry point."""
+    from .cli import main as cli_main
 
-    try:
-        records = generate(count=args.count, seed=args.seed)
-    except ValueError as exc:
-        parser.error(str(exc))
-
-    payload = to_json(records)
-    if args.out is None:
-        sys.stdout.write(payload)
-    else:
-        args.out.write_text(payload, encoding="utf-8")
-    return 0
+    return cli_main(argv)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,8 @@ from producer.generator import (
     MAX_COUNT,
     MIN_COUNT,
     SOURCE_ID,
+    SOURCE_ID_BACKFILL,
+    SOURCE_ID_STREAM,
     STATES,
     generate,
     to_json,
@@ -93,6 +95,13 @@ def test_generate_is_json_serializable() -> None:
     records = generate(count=5)
     parsed = json.loads(to_json(records))
     assert parsed == records
+
+
+def test_generate_honors_source_id() -> None:
+    assert generate(count=1)[0]["_source_id"] == SOURCE_ID_STREAM
+    assert generate(count=1, source_id=SOURCE_ID_BACKFILL)[0]["_source_id"] == "producer_backfill"
+    with pytest.raises(ValueError, match="source_id must be non-empty"):
+        generate(count=1, source_id=" ")
 
 
 def test_cli_writes_stdout() -> None:
