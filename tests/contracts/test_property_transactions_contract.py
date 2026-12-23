@@ -1,8 +1,8 @@
 """Contract validation for the property_transactions v1 event shape.
 
-The producer CLI is invoked as a black box over stdout. This keeps the
-producer import boundary intact while letting ``make verify`` catch
-producer/contract drift before commit.
+The producer CLI is invoked as a black box over stdout and backfill Parquet.
+This keeps the producer import boundary intact while letting ``make verify``
+catch producer/contract drift before commit.
 """
 
 from __future__ import annotations
@@ -14,8 +14,10 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
@@ -111,6 +113,49 @@ def _producer_records() -> list[dict[str, Any]]:
     return records
 
 
+def _producer_backfill(
+    tmp_path: Path,
+    *,
+    count: int = 5,
+    chaos: str | None = None,
+) -> Path:
+    output = tmp_path / f"backfill-{count}-{chaos or 'clean'}.parquet"
+    command = [
+        sys.executable,
+        "-m",
+        "producer",
+        "--mode",
+        "backfill",
+        "--output",
+        str(output),
+        "--count",
+        str(count),
+        "--seed",
+        "42",
+    ]
+    if chaos is not None:
+        command.extend(["--chaos", chaos])
+    result = subprocess.run(
+        command,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return output
+
+
+def _has_null_type(data_type: pa.DataType) -> bool:
+    if pa.types.is_null(data_type):
+        return True
+    if pa.types.is_list(data_type):
+        return _has_null_type(cast(pa.ListType, data_type).value_type)
+    if pa.types.is_struct(data_type):
+        return any(_has_null_type(field.type) for field in cast(pa.StructType, data_type))
+    return False
+
+
 def _chaos_records(
     tmp_path: Path, records: list[dict[str, Any]], mode: str
 ) -> list[dict[str, Any]]:
@@ -175,6 +220,57 @@ def test_producer_happy_path_validates_against_schema(tmp_path: Path) -> None:
 
     result = _check_jsonschema(_write_records(records, tmp_path, "happy"))
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_producer_backfill_parquet_is_typed_and_validates(tmp_path: Path) -> None:
+    output = _producer_backfill(tmp_path)
+    parquet = pq.ParquetFile(output)
+    schema = parquet.schema_arrow
+
+    assert not any(_has_null_type(field.type) for field in schema)
+    assert pa.types.is_string(schema.field("deed_covenants_or_notes").type)
+    assert pa.types.is_string(schema.field("_chaos_mode").type)
+    encumbrances = schema.field("encumbrances").type
+    assert pa.types.is_list(encumbrances)
+    assert pa.types.is_struct(cast(pa.ListType, encumbrances).value_type)
+
+    for row_group in range(parquet.metadata.num_row_groups):
+        for column in range(parquet.metadata.num_columns):
+            assert parquet.metadata.row_group(row_group).column(column).compression == "ZSTD"
+
+    table = pq.read_table(output)
+    assert table.num_rows == 5
+    context = GatewayContext(
+        batch_id="batch-backfill-contract",
+        source_id="producer_backfill",
+        data_origin="synthetic",
+        ingested_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    for row in table.to_pylist():
+        assert row["_source_id"] == "producer_backfill"
+        result = validate_property_transaction(row, context=context)
+        assert isinstance(result, PropertyTransactionV1)
+
+
+def test_producer_backfill_bad_schema_row_routes_to_dlq(tmp_path: Path) -> None:
+    output = _producer_backfill(tmp_path, count=1, chaos="bad-schema")
+    rows = pq.read_table(output).to_pylist()
+    assert len(rows) == 1
+
+    result = validate_property_transaction(
+        rows[0],
+        context=GatewayContext(
+            batch_id="batch-backfill-chaos",
+            source_id="producer_backfill",
+            data_origin="synthetic",
+            ingested_at=datetime(2026, 1, 1, tzinfo=UTC),
+        ),
+    )
+
+    assert isinstance(result, PropertyTransactionDlqV1)
+    assert result.data_origin == "chaos"
+    assert result.source_id == "chaos_injector"
+    assert result.error_details[0].loc == ["sale_price_cad"]
 
 
 @pytest.mark.parametrize("mode", ["duplicate", "late-arriving"])
