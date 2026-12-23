@@ -68,7 +68,7 @@ VENV_PYTHON      ?= /opt/venv/bin/python
 HOOKS_PATH ?= .githooks
 
 .DEFAULT_GOAL := help
-.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env check-infra check-infra-env check-infra-profiles infra-up infra-down infra-reset infra-logs infra-bootstrap infra-bootstrap-garage infra-bootstrap-lakekeeper verify-infra lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
+.PHONY: help hooks hooks-off hooks-test check-root check-hash check-docker check-uv-image check-uv-lock-image uv-digest uv-lock-digest verify verify-raw pre-pr stale-guard lint secrets secrets-config secrets-config-raw secrets-raw secrets-staged secrets-staged-raw format format-raw contracts contracts-raw typecheck test test-producer test-producer-raw host-venv infra-env check-infra check-infra-env check-infra-profiles infra-up infra-down infra-reset infra-logs infra-bootstrap infra-bootstrap-garage infra-bootstrap-lakekeeper verify-infra lock sbx-accept sbx-accept-raw sbx sbx-new sbx-ensure sbx-shell sbx-exec sbx-exec-check sbx-apply sbx-settings sbx-check-policy sbx-flush sbx-rm sbx-check-version sbx-where sbx-ls sbx-version
 
 help:
 	@printf '%s\n' \
@@ -82,6 +82,9 @@ help:
 	  '' \
 	  '  make verify       Run stale check, secrets, lint, typecheck and tests (sandbox-aware)' \
 	  '  make verify-raw   Run the checks without sandbox delegation' \
+	  '  make pre-pr       Check the branch and run the gates CI will run (PR preflight)' \
+	  '                    PRE_PR_ARGS="--dry-run|--yes|--force|--no-producer|--no-infra"' \
+	  '                    ALLOWED_PATHS / FORBIDDEN_PATHS / EXPECTED_COMMITS / TICKET pass through' \
 	  '  make format       Format Python and TOML (sandbox-aware, mutating)' \
 	  '  make contracts    Regenerate JSON Schemas from Pydantic models' \
 	  '  make lint         Run static checks' \
@@ -331,6 +334,20 @@ test-producer-raw: stale-guard
 	  echo "error: $(VENV_PYTHON) is missing; run 'make sbx-new' to build the locked environment" >&2; \
 	  exit 1; \
 	fi
+
+# Pull-request preflight. Orchestrates the offline gate and the path-selected
+# gates through development/pre-pr-verify.sh. Not used by CI, and deliberately
+# not wrapped in run_in_sandbox: verify-infra is host-only, so the script owns
+# the host/sandbox split.
+#   make pre-pr PRE_PR_ARGS="--dry-run"
+#   make pre-pr ALLOWED_PATHS="producer tests" EXPECTED_COMMITS=1
+PRE_PR_ARGS ?=
+
+pre-pr:
+	@development/pre-pr-verify.sh $(PRE_PR_ARGS); \
+	  rc=$$?; \
+	  printf 'pre-pr: exit %s\n' "$$rc"; \
+	  exit $$rc
 
 # Host .venv workflow. The sandbox has its own immutable /opt/venv, so this
 # target is host-only and fails closed inside sbx.
