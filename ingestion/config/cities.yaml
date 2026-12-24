@@ -21,8 +21,17 @@ cities:
       packages:
         - feed_name: active
           package_id: building-permits-active-permits
+          resource_id: dfce3b7b-4f17-4a9d-9155-5e390a5ffa97
+          resource_name: Active static CSV
         - feed_name: cleared
           package_id: building-permits-cleared-permits
+          resource_id: b41c3e9e-4d2d-4b09-a789-9569d8da407c
+          resource_name: Cleared-since-2017 static CSV
+        - feed_name: historical
+          package_id: building-permits-cleared-permits
+          resource_id: c647bdae-0127-425e-86e6-2d88ff0e2adf
+          resource_name: Historical cleared 2000-2016 static CSV
+          enabled: false
     pii_fields:
       direct: [BUILDER_NAME]
       location: [STREET_NUM, STREET_NAME, STREET_TYPE, STREET_DIRECTION, POSTAL]

@@ -70,6 +70,10 @@ CITIES_NEGATIVE_CASES = (
     ("unknown-city-root-key", "notes"),
     ("ckan-layer-url", "layer_url"),
     ("arcgis-base-url", "base_url"),
+    ("missing-ckan-resource-id", "resource_id"),
+    ("duplicate-ckan-resource-id", "duplicate resource_id"),
+    ("duplicate-ckan-feed-name", "duplicate feed_name"),
+    ("all-ckan-packages-disabled", "at least one enabled package"),
 )
 
 FEDERAL_NEGATIVE_CASES = (
@@ -221,6 +225,17 @@ def _mutate_cities(config: dict[str, Any], case: str) -> None:
         ckan_city["endpoint"]["layer_url"] = "https://example.com/layer"
     elif case == "arcgis-base-url":
         arcgis_city["endpoint"]["base_url"] = "https://example.com/api"
+    elif case == "missing-ckan-resource-id":
+        del ckan_city["endpoint"]["packages"][0]["resource_id"]
+    elif case == "duplicate-ckan-resource-id":
+        packages = ckan_city["endpoint"]["packages"]
+        packages[1]["resource_id"] = packages[0]["resource_id"]
+    elif case == "duplicate-ckan-feed-name":
+        packages = ckan_city["endpoint"]["packages"]
+        packages[1]["feed_name"] = packages[0]["feed_name"]
+    elif case == "all-ckan-packages-disabled":
+        for package in ckan_city["endpoint"]["packages"]:
+            package["enabled"] = False
     else:
         raise AssertionError(f"unknown mutation case: {case}")
 

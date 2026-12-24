@@ -11,7 +11,7 @@ import httpx
 from tests.ingest.fakes import FakeCatalog, FakeS3
 
 from canadian_buildings.config import load_cities, load_ingestion_config
-from canadian_buildings.config.models import ArcgisCity, CkanCity
+from canadian_buildings.config.models import ArcgisCity, CkanCity, CkanPackage
 from canadian_buildings.ingest.iceberg_destination import (
     INGEST_NAMESPACE,
     build_raw_iceberg_destination,
@@ -42,6 +42,14 @@ def _arcgis_city(source_id: str) -> ArcgisCity:
         for city in load_cities()
         if isinstance(city, ArcgisCity) and city.source_id == source_id
     )
+
+
+def _ckan_package(city: CkanCity, feed_name: str) -> CkanPackage:
+    return next(package for package in city.endpoint.packages if package.feed_name == feed_name)
+
+
+def _ckan_resource(package: CkanPackage, url: str) -> dict[str, Any]:
+    return {"id": package.resource_id, "format": "CSV", "url": url}
 
 
 def _feature(oid: int) -> dict[str, Any]:
@@ -142,20 +150,20 @@ def test_arcgis_failure_is_isolated_from_toronto_and_other_city(
     active_csv = b"_id,PERMIT_NUM\n1,A\n"
     cleared_csv = b"_id,PERMIT_NUM\n2,B\n"
 
+    city = _ckan_city()
+    active = _ckan_package(city, "active")
+    cleared = _ckan_package(city, "cleared")
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/package_show"):
             package_id = request.url.params["id"]
-            resource_url = (
-                ACTIVE_URL
-                if package_id == _ckan_city().endpoint.packages[0].package_id
-                else CLEARED_URL
-            )
+            if package_id == active.package_id:
+                resource = _ckan_resource(active, ACTIVE_URL)
+            else:
+                resource = _ckan_resource(cleared, CLEARED_URL)
             return httpx.Response(
                 200,
-                json={
-                    "success": True,
-                    "result": {"resources": [{"format": "CSV", "url": resource_url}]},
-                },
+                json={"success": True, "result": {"resources": [resource]}},
             )
         if str(request.url) == ACTIVE_URL:
             return httpx.Response(200, content=active_csv)

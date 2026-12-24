@@ -14,7 +14,7 @@ import pytest
 from tests.ingest.fakes import FakeCatalog, FakeS3
 
 from canadian_buildings.config import load_cities, load_http_defaults, load_ingestion_config
-from canadian_buildings.config.models import CkanCity
+from canadian_buildings.config.models import CkanCity, CkanPackage
 from canadian_buildings.ingest.adapters import AdapterBatch, AdapterContext
 from canadian_buildings.ingest.errors import IngestConfigError, IngestError
 from canadian_buildings.ingest.http import HttpClient, http_policy
@@ -33,6 +33,9 @@ FIXED_TIME = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
 BATCH = "batch-fixed"
 ACTIVE_URL = "https://example.invalid/active.csv"
 CLEARED_URL = "https://example.invalid/cleared.csv"
+ARCHIVE_URL = "https://example.invalid/archive.csv"
+DECOY_URL = "https://example.invalid/decoy.csv"
+UNRELATED_RESOURCE_ID = "unrelated-resource-id"
 
 
 def _toronto_city() -> CkanCity:
@@ -41,6 +44,14 @@ def _toronto_city() -> CkanCity:
         for city in load_cities()
         if isinstance(city, CkanCity) and city.source_id == "toronto_building_permits"
     )
+
+
+def _package(city: CkanCity, feed_name: str) -> CkanPackage:
+    return next(package for package in city.endpoint.packages if package.feed_name == feed_name)
+
+
+def _resource(package: CkanPackage, url: str, **extra: Any) -> dict[str, Any]:
+    return {"id": package.resource_id, "format": "CSV", "url": url, **extra}
 
 
 def _policy():
@@ -106,6 +117,11 @@ def _consume(batches: Iterable[AdapterBatch]) -> list[tuple[str, dict[str, Any]]
     return rows
 
 
+def _assert_no_downloads(requested: list[str], fake: FakeS3) -> None:
+    assert all(httpx.URL(url).path.endswith("/package_show") for url in requested)
+    assert fake.operations("put_object") == []
+
+
 def _destination_factory(catalog: FakeCatalog):
     return lambda settings, namespace: build_raw_iceberg_destination(
         settings,
@@ -119,6 +135,8 @@ def test_toronto_live_fetches_both_feeds_through_landing(
     tmp_path: Path,
 ) -> None:
     city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
     adapter = CkanStaticCsvAdapter(city)
     fake = FakeS3()
     active_csv = _csv_bytes(
@@ -130,18 +148,15 @@ def test_toronto_live_fetches_both_feeds_through_landing(
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/package_show"):
             package_id = request.url.params["id"]
-            resource_url = (
-                ACTIVE_URL if package_id == city.endpoint.packages[0].package_id else CLEARED_URL
-            )
-            return _package_response(
-                [
-                    {
-                        "format": "CSV",
-                        "url": resource_url,
-                        "last_modified": "2026-12-04T00:00:00",
-                    }
-                ]
-            )
+            if package_id == active.package_id:
+                return _package_response(
+                    [_resource(active, ACTIVE_URL, last_modified="2026-12-04T00:00:00")]
+                )
+            if package_id == cleared.package_id:
+                return _package_response(
+                    [_resource(cleared, CLEARED_URL, last_modified="2026-12-04T00:00:00")]
+                )
+            raise AssertionError(f"unexpected package: {package_id}")
         if str(request.url) == ACTIVE_URL:
             return httpx.Response(
                 200,
@@ -185,6 +200,8 @@ def test_toronto_second_run_reuses_landing_cache_hits(
     tmp_path: Path,
 ) -> None:
     city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
     adapter = CkanStaticCsvAdapter(city)
     fake = FakeS3()
     active_csv = _csv_bytes(["_id", "PERMIT_NUM"], [["1", "A"], ["2", "B"]])
@@ -193,18 +210,15 @@ def test_toronto_second_run_reuses_landing_cache_hits(
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/package_show"):
             package_id = request.url.params["id"]
-            resource_url = (
-                ACTIVE_URL if package_id == city.endpoint.packages[0].package_id else CLEARED_URL
-            )
-            return _package_response(
-                [
-                    {
-                        "format": "CSV",
-                        "url": resource_url,
-                        "last_modified": "2026-12-04T00:00:00",
-                    }
-                ]
-            )
+            if package_id == active.package_id:
+                return _package_response(
+                    [_resource(active, ACTIVE_URL, last_modified="2026-12-04T00:00:00")]
+                )
+            if package_id == cleared.package_id:
+                return _package_response(
+                    [_resource(cleared, CLEARED_URL, last_modified="2026-12-04T00:00:00")]
+                )
+            raise AssertionError(f"unexpected package: {package_id}")
         if str(request.url) in {ACTIVE_URL, CLEARED_URL}:
             if request.headers.get("If-None-Match"):
                 return httpx.Response(304)
@@ -244,6 +258,8 @@ def test_toronto_rows_carry_per_feed_source_url_under_shared_source_id(
     tmp_path: Path,
 ) -> None:
     city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
     adapter = CkanStaticCsvAdapter(city)
     fake = FakeS3()
     active_csv = _csv_bytes(["_id", "PERMIT_NUM"], [["1", "A"], ["2", "B"]])
@@ -252,10 +268,11 @@ def test_toronto_rows_carry_per_feed_source_url_under_shared_source_id(
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/package_show"):
             package_id = request.url.params["id"]
-            resource_url = (
-                ACTIVE_URL if package_id == city.endpoint.packages[0].package_id else CLEARED_URL
-            )
-            return _package_response([{"format": "CSV", "url": resource_url}])
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            if package_id == cleared.package_id:
+                return _package_response([_resource(cleared, CLEARED_URL)])
+            raise AssertionError(f"unexpected package: {package_id}")
         if str(request.url) == ACTIVE_URL:
             return httpx.Response(200, content=active_csv)
         if str(request.url) == CLEARED_URL:
@@ -309,44 +326,111 @@ def test_toronto_rows_carry_per_feed_source_url_under_shared_source_id(
     assert cities == ["toronto"] * 3
 
 
-def test_toronto_package_show_selects_current_csv_over_historical(
+def test_toronto_config_pins_documented_resource_ids_and_archive_is_disabled() -> None:
+    city = _toronto_city()
+    packages = {package.feed_name: package for package in city.endpoint.packages}
+
+    assert set(packages) == {"active", "cleared", "historical"}
+    assert city.enabled is True
+    assert packages["active"].enabled is True
+    assert packages["active"].package_id == "building-permits-active-permits"
+    assert packages["active"].resource_id == "dfce3b7b-4f17-4a9d-9155-5e390a5ffa97"
+    assert packages["cleared"].enabled is True
+    assert packages["cleared"].package_id == "building-permits-cleared-permits"
+    assert packages["cleared"].resource_id == "b41c3e9e-4d2d-4b09-a789-9569d8da407c"
+    assert packages["historical"].enabled is False
+    assert packages["historical"].package_id == "building-permits-cleared-permits"
+    assert packages["historical"].resource_id == "c647bdae-0127-425e-86e6-2d88ff0e2adf"
+
+
+def test_toronto_explicit_resource_id_wins_over_newer_unrelated_csv(
     settings: LakehouseSettings,
     tmp_path: Path,
 ) -> None:
     city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
     adapter = CkanStaticCsvAdapter(city)
     fake = FakeS3()
     requested: list[str] = []
-    historical_url = "https://example.invalid/historical-2000-2016.csv"
-    decoy_url = "https://example.invalid/decoy.json"
 
     def handler(request: httpx.Request) -> httpx.Response:
         requested.append(str(request.url))
         if request.url.path.endswith("/package_show"):
             package_id = request.url.params["id"]
-            if package_id == city.endpoint.packages[0].package_id:
-                return _package_response([{"format": "CSV", "url": ACTIVE_URL}])
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
             return _package_response(
                 [
-                    {"format": None, "url": decoy_url},
+                    _resource(cleared, CLEARED_URL, last_modified="2025-01-01"),
                     {
+                        "id": UNRELATED_RESOURCE_ID,
                         "format": "CSV",
-                        "url": historical_url,
-                        "name": "Historical cleared 2000\u20132016 static CSV",
-                        "last_modified": "2025-07-08T16:18:22",
-                    },
-                    {
-                        "format": "CSV",
-                        "url": CLEARED_URL,
-                        "name": "Cleared since 2017",
-                        "last_modified": None,
-                        "created": None,
+                        "url": DECOY_URL,
+                        "last_modified": "2026-12-04T00:00:00",
                     },
                 ]
             )
         if str(request.url) == ACTIVE_URL:
             return httpx.Response(200, content=_csv_bytes(["_id"], [["1"]]))
         if str(request.url) == CLEARED_URL:
+            return httpx.Response(200, content=_csv_bytes(["_id"], [["3"]]))
+        raise AssertionError(f"unexpected URL: {request.url}")
+
+    client = _client(handler)
+    cache = LandingCache(settings, s3=fake, http=client, tmp_dir=tmp_path / "landing")
+    try:
+        batches = list(
+            adapter.batches(_context(adapter, offline=False, http=client, landing=cache))
+        )
+        rows = _consume(batches)
+    finally:
+        cache.close()
+        client.close()
+
+    assert [batch.source_url for batch in batches] == [ACTIVE_URL, CLEARED_URL]
+    assert len(rows) == 2
+    assert CLEARED_URL in requested
+    assert DECOY_URL not in requested
+
+
+def test_toronto_selection_ignores_resource_name_and_description(
+    settings: LakehouseSettings,
+    tmp_path: Path,
+) -> None:
+    city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
+    adapter = CkanStaticCsvAdapter(city)
+    fake = FakeS3()
+    requested: list[str] = []
+    historical_cleared_url = "https://example.invalid/historical-2000-2016.csv"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if request.url.path.endswith("/package_show"):
+            package_id = request.url.params["id"]
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response(
+                [
+                    _resource(
+                        cleared,
+                        historical_cleared_url,
+                        name="historical 2000-2016 archive",
+                        description="historical 2000-2016 archive",
+                    ),
+                    {
+                        "id": UNRELATED_RESOURCE_ID,
+                        "format": "CSV",
+                        "url": DECOY_URL,
+                        "last_modified": "2026-12-04T00:00:00",
+                    },
+                ]
+            )
+        if str(request.url) == ACTIVE_URL:
+            return httpx.Response(200, content=_csv_bytes(["_id"], [["1"]]))
+        if str(request.url) == historical_cleared_url:
             return httpx.Response(200, content=_csv_bytes(["_id"], [["3"]]))
         raise AssertionError(f"unexpected URL: {request.url}")
 
@@ -361,41 +445,39 @@ def test_toronto_package_show_selects_current_csv_over_historical(
         client.close()
 
     assert len(rows) == 2
-    assert CLEARED_URL in requested
-    assert historical_url not in requested
-    assert decoy_url not in requested
+    assert historical_cleared_url in requested
+    assert DECOY_URL not in requested
 
 
-def test_toronto_current_csv_description_mentioning_archive_is_selected(
+def test_toronto_archive_disabled_by_default_is_not_fetched(
     settings: LakehouseSettings,
     tmp_path: Path,
 ) -> None:
     city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
+    historical = _package(city, "historical")
     adapter = CkanStaticCsvAdapter(city)
     fake = FakeS3()
     requested: list[str] = []
-    archive_url = "https://example.invalid/historical-2000-2016.csv"
+    package_show_calls: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requested.append(str(request.url))
         if request.url.path.endswith("/package_show"):
             package_id = request.url.params["id"]
-            if package_id == city.endpoint.packages[0].package_id:
-                return _package_response([{"format": "CSV", "url": ACTIVE_URL}])
+            package_show_calls.append(package_id)
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
             return _package_response(
                 [
-                    {
-                        "format": "CSV",
-                        "url": archive_url,
-                        "name": "Historical cleared 2000\u20132016 static CSV",
-                    },
-                    {
-                        "format": "CSV",
-                        "url": CLEARED_URL,
-                        "name": "Cleared since 2017",
-                        "description": "Excludes the historical 2000-2016 archive",
-                        "last_modified": None,
-                    },
+                    _resource(cleared, CLEARED_URL, last_modified="2025-01-01"),
+                    _resource(
+                        historical,
+                        ARCHIVE_URL,
+                        name="resource-b",
+                        last_modified="2026-12-04T00:00:00",
+                    ),
                 ]
             )
         if str(request.url) == ACTIVE_URL:
@@ -407,42 +489,360 @@ def test_toronto_current_csv_description_mentioning_archive_is_selected(
     client = _client(handler)
     cache = LandingCache(settings, s3=fake, http=client, tmp_dir=tmp_path / "landing")
     try:
-        rows = _consume(
-            list(adapter.batches(_context(adapter, offline=False, http=client, landing=cache)))
+        batches = list(
+            adapter.batches(_context(adapter, offline=False, http=client, landing=cache))
         )
+        rows = _consume(batches)
     finally:
         cache.close()
         client.close()
 
+    assert [batch.source_url for batch in batches] == [ACTIVE_URL, CLEARED_URL]
     assert len(rows) == 2
-    assert CLEARED_URL in requested
-    assert archive_url not in requested
+    assert package_show_calls == [active.package_id, cleared.package_id]
+    assert ARCHIVE_URL not in requested
 
 
-def test_toronto_package_with_only_historical_csv_fails_closed(
+def test_toronto_archive_enabled_loads_with_archive_source_url(
     settings: LakehouseSettings,
     tmp_path: Path,
 ) -> None:
-    city = _toronto_city()
-    adapter = CkanStaticCsvAdapter(city)
-    client = _client(
-        lambda request: _package_response(
-            [
-                {
-                    "format": "CSV",
-                    "url": "https://example.invalid/historical-2000-2016.csv",
-                    "name": "Historical cleared 2000-2016 static CSV",
+    base = _toronto_city()
+    city = base.model_copy(
+        update={
+            "endpoint": base.endpoint.model_copy(
+                update={
+                    "packages": [
+                        package.model_copy(update={"enabled": True})
+                        for package in base.endpoint.packages
+                    ]
                 }
-            ]
-        )
+            )
+        }
     )
-    cache = LandingCache(settings, s3=FakeS3(), http=client, tmp_dir=tmp_path / "landing")
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
+    historical = _package(city, "historical")
+    adapter = CkanStaticCsvAdapter(city)
+    fake = FakeS3()
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if request.url.path.endswith("/package_show"):
+            package_id = request.url.params["id"]
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response(
+                [
+                    _resource(cleared, CLEARED_URL),
+                    _resource(historical, ARCHIVE_URL),
+                ]
+            )
+        if str(request.url) == ACTIVE_URL:
+            return httpx.Response(
+                200,
+                content=_csv_bytes(["_id", "PERMIT_NUM"], [["1", "A"], ["2", "B"]]),
+            )
+        if str(request.url) == CLEARED_URL:
+            return httpx.Response(200, content=_csv_bytes(["_id", "PERMIT_NUM"], [["3", "C"]]))
+        if str(request.url) == ARCHIVE_URL:
+            return httpx.Response(200, content=_csv_bytes(["_id", "PERMIT_NUM"], [["4", "D"]]))
+        raise AssertionError(f"unexpected URL: {request.url}")
+
+    catalog = FakeCatalog()
+    summary = run_sources(
+        [adapter],
+        config=load_ingestion_config(),
+        settings=settings,
+        mode="live",
+        pipelines_dir=tmp_path / "pipelines",
+        environ={"APP_USER_AGENT": "canadian-buildings-test/0.0.0"},
+        destination_factory=_destination_factory(catalog),
+        landing_factory=lambda resolved, http: LandingCache(
+            resolved, s3=fake, http=http, tmp_dir=tmp_path / "landing"
+        ),
+        transport=httpx.MockTransport(handler),
+        now=lambda: FIXED_TIME,
+        batch_id_factory=lambda source_id: BATCH,
+        sleep=lambda _: None,
+    )
+
+    assert summary.results[0].status == "succeeded"
+    assert summary.results[0].rows == 4
+    assert [entry["cache_status"] for entry in summary.results[0].landing] == [
+        "refreshed",
+        "refreshed",
+        "refreshed",
+    ]
+    assert ARCHIVE_URL in requested
+
+    table = catalog.tables[f"{INGEST_NAMESPACE}.toronto_permits_raw"]
+    source_urls = [
+        value for appended in table.appended for value in appended.column("_source_url").to_pylist()
+    ]
+    source_ids = [
+        value for appended in table.appended for value in appended.column("_source_id").to_pylist()
+    ]
+    assert source_urls == [ACTIVE_URL, ACTIVE_URL, CLEARED_URL, ARCHIVE_URL]
+    assert source_ids == ["toronto_building_permits"] * 4
+
+
+def test_toronto_missing_configured_resource_fails_closed(
+    settings: LakehouseSettings,
+    tmp_path: Path,
+) -> None:
+    city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
+    adapter = CkanStaticCsvAdapter(city)
+    fake = FakeS3()
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if request.url.path.endswith("/package_show"):
+            package_id = request.url.params["id"]
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response(
+                [
+                    {
+                        "id": UNRELATED_RESOURCE_ID,
+                        "format": "CSV",
+                        "url": DECOY_URL,
+                    }
+                ]
+            )
+        raise AssertionError(f"unexpected URL: {request.url}")
+
+    client = _client(handler)
+    cache = LandingCache(settings, s3=fake, http=client, tmp_dir=tmp_path / "landing")
     try:
-        with pytest.raises(IngestConfigError, match="no current CSV resource"):
+        with pytest.raises(IngestConfigError, match=cleared.resource_id) as exc_info:
             list(adapter.batches(_context(adapter, offline=False, http=client, landing=cache)))
     finally:
         cache.close()
         client.close()
+
+    assert "no resource" in str(exc_info.value)
+    _assert_no_downloads(requested, fake)
+
+
+def test_toronto_duplicate_resource_id_fails_closed(
+    settings: LakehouseSettings,
+    tmp_path: Path,
+) -> None:
+    city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
+    adapter = CkanStaticCsvAdapter(city)
+    fake = FakeS3()
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if request.url.path.endswith("/package_show"):
+            package_id = request.url.params["id"]
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response(
+                [
+                    _resource(cleared, CLEARED_URL),
+                    _resource(cleared, DECOY_URL),
+                ]
+            )
+        raise AssertionError(f"unexpected URL: {request.url}")
+
+    client = _client(handler)
+    cache = LandingCache(settings, s3=fake, http=client, tmp_dir=tmp_path / "landing")
+    try:
+        with pytest.raises(IngestConfigError, match="2 resources") as exc_info:
+            list(adapter.batches(_context(adapter, offline=False, http=client, landing=cache)))
+    finally:
+        cache.close()
+        client.close()
+
+    assert cleared.resource_id in str(exc_info.value)
+    _assert_no_downloads(requested, fake)
+
+
+def test_toronto_duplicate_resolved_url_fails_closed(
+    settings: LakehouseSettings,
+    tmp_path: Path,
+) -> None:
+    base = _toronto_city()
+    city = base.model_copy(
+        update={
+            "endpoint": base.endpoint.model_copy(
+                update={
+                    "packages": [
+                        package.model_copy(update={"enabled": True})
+                        for package in base.endpoint.packages
+                    ]
+                }
+            )
+        }
+    )
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
+    historical = _package(city, "historical")
+    adapter = CkanStaticCsvAdapter(city)
+    fake = FakeS3()
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if request.url.path.endswith("/package_show"):
+            package_id = request.url.params["id"]
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response(
+                [
+                    _resource(cleared, CLEARED_URL),
+                    _resource(historical, CLEARED_URL),
+                ]
+            )
+        raise AssertionError(f"unexpected URL: {request.url}")
+
+    client = _client(handler)
+    cache = LandingCache(settings, s3=fake, http=client, tmp_dir=tmp_path / "landing")
+    try:
+        with pytest.raises(IngestConfigError, match="same URL") as exc_info:
+            list(adapter.batches(_context(adapter, offline=False, http=client, landing=cache)))
+    finally:
+        cache.close()
+        client.close()
+
+    message = str(exc_info.value)
+    assert "'cleared'" in message
+    assert "'historical'" in message
+    assert CLEARED_URL in message
+    _assert_no_downloads(requested, fake)
+
+
+def test_toronto_selected_resource_not_csv_fails_closed(
+    settings: LakehouseSettings,
+    tmp_path: Path,
+) -> None:
+    city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
+    adapter = CkanStaticCsvAdapter(city)
+    fake = FakeS3()
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if request.url.path.endswith("/package_show"):
+            package_id = request.url.params["id"]
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response(
+                [
+                    _resource(cleared, CLEARED_URL, format="JSON"),
+                    {
+                        "id": UNRELATED_RESOURCE_ID,
+                        "format": "CSV",
+                        "url": DECOY_URL,
+                    },
+                ]
+            )
+        raise AssertionError(f"unexpected URL: {request.url}")
+
+    client = _client(handler)
+    cache = LandingCache(settings, s3=fake, http=client, tmp_dir=tmp_path / "landing")
+    try:
+        with pytest.raises(IngestConfigError, match="not CSV") as exc_info:
+            list(adapter.batches(_context(adapter, offline=False, http=client, landing=cache)))
+    finally:
+        cache.close()
+        client.close()
+
+    assert cleared.resource_id in str(exc_info.value)
+    _assert_no_downloads(requested, fake)
+
+
+def test_toronto_selected_resource_missing_url_fails_closed(
+    settings: LakehouseSettings,
+    tmp_path: Path,
+) -> None:
+    city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
+    adapter = CkanStaticCsvAdapter(city)
+    fake = FakeS3()
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if request.url.path.endswith("/package_show"):
+            package_id = request.url.params["id"]
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response(
+                [
+                    {"id": cleared.resource_id, "format": "CSV"},
+                    {
+                        "id": UNRELATED_RESOURCE_ID,
+                        "format": "CSV",
+                        "url": DECOY_URL,
+                    },
+                ]
+            )
+        raise AssertionError(f"unexpected URL: {request.url}")
+
+    client = _client(handler)
+    cache = LandingCache(settings, s3=fake, http=client, tmp_dir=tmp_path / "landing")
+    try:
+        with pytest.raises(IngestConfigError, match="no URL") as exc_info:
+            list(adapter.batches(_context(adapter, offline=False, http=client, landing=cache)))
+    finally:
+        cache.close()
+        client.close()
+
+    assert cleared.resource_id in str(exc_info.value)
+    _assert_no_downloads(requested, fake)
+
+
+def test_toronto_all_packages_disabled_fails_closed(
+    settings: LakehouseSettings,
+    tmp_path: Path,
+) -> None:
+    base = _toronto_city()
+    city = base.model_copy(
+        update={
+            "endpoint": base.endpoint.model_copy(
+                update={
+                    "packages": [
+                        package.model_copy(update={"enabled": False})
+                        for package in base.endpoint.packages
+                    ]
+                }
+            )
+        }
+    )
+    adapter = CkanStaticCsvAdapter(city)
+    fake = FakeS3()
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        raise AssertionError("all-disabled city must not issue HTTP requests")
+
+    client = _client(handler)
+    cache = LandingCache(settings, s3=fake, http=client, tmp_dir=tmp_path / "landing")
+    try:
+        with pytest.raises(IngestConfigError, match="no enabled packages"):
+            list(adapter.batches(_context(adapter, offline=False, http=client, landing=cache)))
+        with pytest.raises(IngestConfigError, match="no enabled packages"):
+            list(adapter.batches(_context(adapter, offline=True, http=None, landing=None)))
+    finally:
+        cache.close()
+        client.close()
+
+    assert requested == []
+    assert fake.operations("put_object") == []
 
 
 def test_toronto_invalid_utf8_csv_fails_closed(
@@ -450,13 +850,18 @@ def test_toronto_invalid_utf8_csv_fails_closed(
     tmp_path: Path,
 ) -> None:
     city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
     adapter = CkanStaticCsvAdapter(city)
     invalid = b"_id,PERMIT_NUM\n1,\xff\n"
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/package_show"):
-            return _package_response([{"format": "CSV", "url": ACTIVE_URL}])
-        if str(request.url) == ACTIVE_URL:
+            package_id = request.url.params["id"]
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response([_resource(cleared, CLEARED_URL)])
+        if str(request.url) in {ACTIVE_URL, CLEARED_URL}:
             return httpx.Response(200, content=invalid)
         raise AssertionError(f"unexpected URL: {request.url}")
 
@@ -482,6 +887,8 @@ def test_toronto_divergent_feed_schemas_preserve_columns(
     tmp_path: Path,
 ) -> None:
     city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
     adapter = CkanStaticCsvAdapter(city)
     fake = FakeS3()
     active_csv = _csv_bytes(["_id", "PERMIT_NUM"], [["1", "A"], ["2", "B"]])
@@ -493,10 +900,9 @@ def test_toronto_divergent_feed_schemas_preserve_columns(
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/package_show"):
             package_id = request.url.params["id"]
-            resource_url = (
-                ACTIVE_URL if package_id == city.endpoint.packages[0].package_id else CLEARED_URL
-            )
-            return _package_response([{"format": "CSV", "url": resource_url}])
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response([_resource(cleared, CLEARED_URL)])
         if str(request.url) == ACTIVE_URL:
             return httpx.Response(200, content=active_csv)
         if str(request.url) == CLEARED_URL:
@@ -529,24 +935,6 @@ def test_toronto_divergent_feed_schemas_preserve_columns(
     assert [row.get("COMPLETED_DATE") for row in rows] == [None, None, "2026-01-01"]
 
 
-def test_toronto_missing_csv_resource_fails_closed(
-    settings: LakehouseSettings,
-    tmp_path: Path,
-) -> None:
-    city = _toronto_city()
-    adapter = CkanStaticCsvAdapter(city)
-    client = _client(
-        lambda request: _package_response([{"format": "JSON", "url": "https://example.invalid/x"}])
-    )
-    cache = LandingCache(settings, s3=FakeS3(), http=client, tmp_dir=tmp_path / "landing")
-    try:
-        with pytest.raises(IngestConfigError, match="no CSV resource"):
-            list(adapter.batches(_context(adapter, offline=False, http=client, landing=cache)))
-    finally:
-        cache.close()
-        client.close()
-
-
 def test_toronto_offline_uses_fixture_without_http_or_landing() -> None:
     city = _toronto_city()
     adapter = CkanStaticCsvAdapter(city)
@@ -567,13 +955,18 @@ def test_toronto_extra_csv_columns_fail_closed(
     tmp_path: Path,
 ) -> None:
     city = _toronto_city()
+    active = _package(city, "active")
+    cleared = _package(city, "cleared")
     adapter = CkanStaticCsvAdapter(city)
     csv_bytes = _csv_bytes(["_id", "PERMIT_NUM"], [["1", "A", "EXTRA"]])
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/package_show"):
-            return _package_response([{"format": "CSV", "url": ACTIVE_URL}])
-        if str(request.url) == ACTIVE_URL:
+            package_id = request.url.params["id"]
+            if package_id == active.package_id:
+                return _package_response([_resource(active, ACTIVE_URL)])
+            return _package_response([_resource(cleared, CLEARED_URL)])
+        if str(request.url) in {ACTIVE_URL, CLEARED_URL}:
             return httpx.Response(200, content=csv_bytes)
         raise AssertionError(f"unexpected URL: {request.url}")
 
