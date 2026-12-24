@@ -149,8 +149,9 @@ PRs never wait on a path-filtered required check.
   duplicate cold cache.
 - `test-producer` is deliberately excluded from `make verify` so producer unit
   tests stay isolated from the global gate.
-- `make verify` validates the producer CLI wire output against the committed
-  `contracts/property_transactions.schema.json` as a black-box subprocess check.
+- `make verify` validates the producer CLI stdout and backfill Parquet output
+  against the committed `contracts/property_transactions.schema.json` as
+  black-box subprocess checks.
 
 ## Infra CI
 
@@ -205,6 +206,19 @@ make verify
 `make typecheck`, and `make test` inside the sandbox. CI runs the same targets
 inside the image; the stale-image guard is effectively satisfied because the
 image is built from the checked-out commit.
+
+`make pre-pr` runs the pre-PR preflight in `development/pre-pr-verify.sh` for
+the current topic branch. It checks repository state, branch name and hooks, the
+base comparison, diff scope, and artifact hygiene, then runs the gates CI would
+run for the changed paths: `make verify` always, `make test-producer` when
+`producer/**` changes, and `make verify-infra` when an `infra-ci.yml` path
+filter matches. It is a local convenience, not a CI workflow. Run it from the
+host; it delegates `make verify` into the sandbox and keeps `make verify-infra`
+host-only. Pass options through `PRE_PR_ARGS`, for example
+`PRE_PR_ARGS="--dry-run"` or
+`PRE_PR_ARGS="--yes"`. Exit status `0` means every required check and gate
+passed, `1` means a check or gate failed, and `2` means a required gate was
+skipped or could not run.
 
 To reproduce the CI container path on a host with Docker:
 
