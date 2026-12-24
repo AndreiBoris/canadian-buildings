@@ -21,6 +21,7 @@ from canadian_buildings.env_file import resolve_environ
 from canadian_buildings.lakehouse.settings import LakehouseSettings
 
 from .adapters import SourceAdapter
+from .builtin import build_builtin_adapters
 from .errors import IngestError
 from .http import HttpClient
 from .iceberg_destination import (
@@ -31,10 +32,8 @@ from .iceberg_destination import (
 )
 from .landing import LandingCache
 from .modes import resolve_data_mode
-from .municipal import register_builtin_adapters
-from .registry import registered_adapters
+from .registry import registered_adapters, sync_registry
 from .runner import RunSummary, new_batch_id, run_sources, utcnow
-from .statcan import register_statcan_adapters
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -116,8 +115,8 @@ def main(
     args = build_parser().parse_args(argv)
 
     # Explicit adapters are a test/embedding seam: never mutate the process
-    # registry for them. Built-ins are registered only when the CLI owns the
-    # registry, before --list-sources so discovery sees all three cities.
+    # registry for them. Built-ins are reconciled only when the CLI owns the
+    # registry, before --list-sources so discovery sees the config-derived set.
     if args.list_sources and adapters is not None:
         print(_list_sources(adapters))
         return 0
@@ -125,8 +124,7 @@ def main(
     try:
         resolved_config = config if config is not None else load_ingestion_config()
         if adapters is None:
-            register_builtin_adapters(resolved_config)
-            register_statcan_adapters(resolved_config)
+            sync_registry(build_builtin_adapters(resolved_config))
     except (IngestError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

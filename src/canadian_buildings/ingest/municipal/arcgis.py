@@ -30,6 +30,14 @@ class ArcgisGeoJsonAdapter:
     def __init__(self, city: ArcgisCity) -> None:
         self.city = city
 
+    def registration_identity(self) -> tuple[object, ...]:
+        """Return the config that must not change while this source is live."""
+        return (type(self), self.city)
+
+    def registration_key(self) -> tuple[object, ...]:
+        """Return the full registration key, including derived filters."""
+        return self.registration_identity()
+
     def spec(self) -> SourceSpec:
         """Return the source identity and raw target table."""
         return SourceSpec(

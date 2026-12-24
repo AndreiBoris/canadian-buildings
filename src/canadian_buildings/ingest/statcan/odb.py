@@ -42,6 +42,14 @@ class StatcanOdbAdapter:
         self.source = source
         self.csduids = csduids
 
+    def registration_identity(self) -> tuple[object, ...]:
+        """Return the source config that must not change while this source is live."""
+        return (type(self), self.source)
+
+    def registration_key(self) -> tuple[object, ...]:
+        """Return the full registration key, including the enabled-city filter."""
+        return (*self.registration_identity(), self.csduids)
+
     def spec(self) -> SourceSpec:
         """Return the source identity and raw target table."""
         return SourceSpec(
