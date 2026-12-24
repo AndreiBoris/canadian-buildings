@@ -849,9 +849,12 @@ Licence URLs:
   licence clauses from [Licences & Attribution](#licences--attribution),
   including Brampton's change-indication requirement and Kitchener's optional
   attribution. See [`docs/attribution.md`](../attribution.md).
-- **Phase 2 adapters:** one CKAN static-CSV adapter for Toronto and one ArcGIS
-  REST GeoJSON adapter shared by Brampton and Kitchener. The ArcGIS adapter
-  should request `outSR=4326` and leave canonical reprojection to DuckDB Core.
+- **Phase 2 adapters:** `CkanStaticCsvAdapter`
+  (`src/canadian_buildings/ingest/municipal/ckan.py`) for Toronto and
+  `ArcgisGeoJsonAdapter` (`src/canadian_buildings/ingest/municipal/arcgis.py`)
+  for Brampton and Kitchener. Both write `<city>_permits_raw`; the ArcGIS
+  adapter requests `outSR=4326` (`ArcgisEndpoint.out_sr`) and leaves canonical
+  reprojection to DuckDB Core.
 - **Phase 3 Core:** deduplicate Toronto Active/Cleared, clean
   `EST_CONST_COST`, classify non-structural permit types, and apply
   `ST_Contains` then `15 m` `ST_DWithin` with deterministic tie-breaking.
@@ -873,5 +876,7 @@ Licence URLs:
 - No live rate-limit saturation or long-run pagination test was run for any
   city.
 - Socrata, Ottawa, and Hamilton were not surveyed.
-- No production HTTP adapters or SQLMesh normalization models were written in
-  this phase. The `cities.yaml` entries were added later and now exist.
+- Phase 0 wrote no production HTTP adapters or SQLMesh normalization models.
+  The Phase 2 Track A adapters now exist (see
+  [Downstream Implications](#downstream-implications)), and the `cities.yaml`
+  entries are committed.
