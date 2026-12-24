@@ -137,15 +137,41 @@ FederalSource = Annotated[
 ]
 
 
+def _duplicates(values: list[str]) -> list[str]:
+    counts = Counter(values)
+    return sorted(value for value, count in counts.items() if count > 1)
+
+
 class CkanPackage(StrictModel):
     feed_name: NonEmptyString
     package_id: NonEmptyString
+    resource_id: NonEmptyString = Field(
+        description="CKAN resource UUID; the only selector.",
+    )
+    resource_name: NonEmptyString | None = Field(
+        default=None,
+        description=(
+            "Human-readable resource label for diagnostics only; never used for selection."
+        ),
+    )
     format: Literal["CSV"] = "CSV"
+    enabled: bool = Field(
+        default=True,
+        description="Whether this feed is ingested in the current run.",
+    )
 
 
 class CkanEndpoint(StrictModel):
     base_url: HttpsUrl
     packages: list[CkanPackage] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check_unique_packages(self) -> Self:
+        if duplicates := _duplicates([package.feed_name for package in self.packages]):
+            raise ValueError(f"duplicate feed_name: {', '.join(duplicates)}")
+        if duplicates := _duplicates([package.resource_id for package in self.packages]):
+            raise ValueError(f"duplicate resource_id: {', '.join(duplicates)}")
+        return self
 
 
 class CkanPagination(StrictModel):
@@ -213,6 +239,12 @@ class CkanCity(CityBase):
     pagination: CkanPagination
     endpoint: CkanEndpoint
 
+    @model_validator(mode="after")
+    def _check_enabled_packages(self) -> Self:
+        if self.enabled and not any(package.enabled for package in self.endpoint.packages):
+            raise ValueError("enabled CKAN city must have at least one enabled package")
+        return self
+
 
 class ArcgisCity(CityBase):
     adapter_type: Literal["arcgis_rest_geojson"]
@@ -224,11 +256,6 @@ City = Annotated[
     CkanCity | ArcgisCity,
     Field(discriminator="adapter_type"),
 ]
-
-
-def _duplicates(values: list[str]) -> list[str]:
-    counts = Counter(values)
-    return sorted(value for value, count in counts.items() if count > 1)
 
 
 class HttpDefaultsFile(StrictModel):

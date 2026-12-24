@@ -1,9 +1,9 @@
 """Toronto CKAN static-CSV adapter.
 
-The adapter resolves each configured package's current CSV resource through
-``package_show`` and hands the URL to the shared landing cache. Rows stay
-verbatim; only the feed-level ``_source_url`` differs between Active and
-Cleared.
+The adapter selects each configured feed by its pinned CKAN ``resource_id``
+through ``package_show`` and hands the selected URL to the shared landing
+cache. Rows stay verbatim; only the feed-level ``_source_url`` differs between
+Active, Cleared, and the optional historical archive.
 """
 
 from __future__ import annotations
@@ -18,13 +18,14 @@ from canadian_buildings.config.fixtures import fixture_path
 from canadian_buildings.config.models import CkanCity, CkanPackage
 from canadian_buildings.ingest.adapters import AdapterBatch, AdapterContext, SourceSpec
 from canadian_buildings.ingest.errors import IngestConfigError, IngestError
+from canadian_buildings.ingest.http import safe_url
 from canadian_buildings.ingest.landing import LandingObject
 
 from .common import municipal_table_name
 
 
 class CkanStaticCsvAdapter:
-    """Read Toronto's Active and Cleared static CSV feeds through ``landing/``."""
+    """Read Toronto's configured CKAN static CSV feeds through ``landing/``."""
 
     def __init__(self, city: CkanCity) -> None:
         self.city = city
@@ -40,7 +41,11 @@ class CkanStaticCsvAdapter:
         )
 
     def batches(self, context: AdapterContext) -> Iterable[AdapterBatch]:
-        """Yield one batch per configured CKAN feed."""
+        """Yield one batch per enabled CKAN feed."""
+        enabled_packages = [package for package in self.city.endpoint.packages if package.enabled]
+        if not enabled_packages:
+            raise IngestConfigError(f"CKAN city {self.city.source_id!r} has no enabled packages")
+
         if context.offline:
             return [
                 AdapterBatch(
@@ -54,11 +59,28 @@ class CkanStaticCsvAdapter:
                 f"live CKAN adapter for {self.city.source_id!r} requires http and landing"
             )
 
-        feeds: list[tuple[str, LandingObject]] = []
-        for package in self.city.endpoint.packages:
-            resource_url = self._resolve_csv_resource(context, package)
-            landing = context.landing.fetch(self.city.source_id, resource_url)
-            feeds.append((resource_url, landing))
+        # Resolve every feed before downloading any of them. A bad Cleared or
+        # historical resource must not leave Active bytes in landing/.
+        resource_urls = [
+            self._resolve_csv_resource(context, package) for package in enabled_packages
+        ]
+        resolved_by_url: dict[str, str] = {}
+        for package, resource_url in zip(enabled_packages, resource_urls, strict=True):
+            previous = resolved_by_url.get(resource_url)
+            if previous is not None:
+                raise IngestConfigError(
+                    f"CKAN feeds {previous!r} and {package.feed_name!r} resolved to "
+                    f"the same URL {safe_url(resource_url)!r}"
+                )
+            resolved_by_url[resource_url] = package.feed_name
+
+        feeds: list[tuple[str, LandingObject]] = [
+            (
+                resource_url,
+                context.landing.fetch(self.city.source_id, resource_url),
+            )
+            for resource_url in resource_urls
+        ]
 
         return [
             AdapterBatch(
@@ -126,27 +148,52 @@ class CkanStaticCsvAdapter:
         if not isinstance(resources, list):
             raise IngestConfigError(f"CKAN package {package.package_id!r} has no resource list")
 
-        candidates = [
-            resource
-            for resource in resources
-            if isinstance(resource, dict)
-            and str(resource.get("format") or "").strip().upper() == "CSV"
-            and isinstance(resource.get("url"), str)
-            and resource["url"].strip()
-        ]
-        if not candidates:
-            raise IngestConfigError(f"CKAN package {package.package_id!r} has no CSV resource")
+        resource = _select_resource(package, resources)
+        return str(resource["url"]).strip()
 
-        # The Cleared package also exposes a historical 2000-2016 archive. A
-        # current resource may have a null last_modified, so exclude historical
-        # resources by name before comparing timestamps.
-        current = [resource for resource in candidates if not _is_historical(resource)]
-        if not current:
-            raise IngestConfigError(
-                f"CKAN package {package.package_id!r} has no current CSV resource"
-            )
-        chosen = max(current, key=_resource_sort_key)
-        return str(chosen["url"]).strip()
+
+def _resource_label(package: CkanPackage) -> str:
+    if package.resource_name is None:
+        return package.feed_name
+    return f"{package.feed_name} ({package.resource_name})"
+
+
+def _select_resource(
+    package: CkanPackage,
+    resources: list[Any],
+) -> Mapping[str, Any]:
+    label = _resource_label(package)
+    matches: list[Mapping[str, Any]] = [
+        resource
+        for resource in resources
+        if isinstance(resource, dict)
+        and isinstance(resource.get("id"), str)
+        and resource["id"].strip() == package.resource_id
+    ]
+    if not matches:
+        raise IngestConfigError(
+            f"CKAN package {package.package_id!r} has no resource "
+            f"{package.resource_id!r} for feed {label!r}"
+        )
+    if len(matches) > 1:
+        raise IngestConfigError(
+            f"CKAN package {package.package_id!r} returned {len(matches)} resources "
+            f"for resource_id {package.resource_id!r} (feed {label!r})"
+        )
+
+    resource = matches[0]
+    resource_format = resource.get("format")
+    if not isinstance(resource_format, str) or resource_format.strip().upper() != package.format:
+        raise IngestConfigError(
+            f"CKAN resource {package.resource_id!r} for feed {label!r} is not CSV "
+            f"(format={resource_format!r})"
+        )
+    url = resource.get("url")
+    if not isinstance(url, str) or not url.strip():
+        raise IngestConfigError(
+            f"CKAN resource {package.resource_id!r} for feed {label!r} has no URL"
+        )
+    return resource
 
 
 def _csv_rows(handle: IO[bytes], *, source_id: str) -> Iterator[dict[str, Any]]:
@@ -164,15 +211,3 @@ def _csv_rows(handle: IO[bytes], *, source_id: str) -> Iterator[dict[str, Any]]:
     finally:
         # Do not close the underlying handle here: LandingCache.open() owns it.
         wrapper.detach()
-
-
-def _is_historical(resource: Mapping[str, Any]) -> bool:
-    # Descriptions are free text and may mention the archive on a current
-    # resource, so only the resource name and URL identify the archive.
-    text = " ".join(str(resource.get(key) or "") for key in ("name", "url")).casefold()
-    return "historical" in text or "2000-2016" in text or "2000\u20132016" in text
-
-
-def _resource_sort_key(resource: Mapping[str, Any]) -> tuple[str, str]:
-    timestamp = resource.get("last_modified") or resource.get("created") or ""
-    return (str(timestamp), str(resource.get("url") or ""))

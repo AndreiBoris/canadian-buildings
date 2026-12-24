@@ -16,6 +16,20 @@ shapes documented in
 | `municipal/kitchener_building_permits.geojson` | `kitchener_building_permits` | GeoJSON points | Raw Kitchener ArcGIS columns |
 | `transactions/property_transactions.jsonl` | `property_transactions` | JSONL | Static transaction-stream event fixtures |
 
+## Toronto CKAN resource selection
+
+`municipal/toronto_building_permits.csv` is the single synthetic fixture used by
+`--offline`. It represents the raw Toronto permit shape and does not encode CKAN
+package metadata. The live adapter selects each feed by the `resource_id` pinned
+in `ingestion/config/cities.yaml`; it never matches on resource name,
+description, URL text, or timestamps. Offline tests exercise that selection with
+mocked `package_show` responses.
+
+The historical 2000-2016 archive is a disabled `historical` feed with no
+committed fixture. Enabling it is an opt-in backfill; archive rows carry the
+archive `_source_url` for Phase 3 deduplication against Cleared. It does not
+change the default `--offline` run.
+
 ## Synthetic policy
 
 Every value is unmistakably fabricated:

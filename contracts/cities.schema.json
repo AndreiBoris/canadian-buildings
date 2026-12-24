@@ -352,6 +352,12 @@
     "CkanPackage": {
       "additionalProperties": false,
       "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Whether this feed is ingested in the current run.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
         "feed_name": {
           "minLength": 1,
           "title": "Feed Name",
@@ -367,11 +373,32 @@
           "minLength": 1,
           "title": "Package Id",
           "type": "string"
+        },
+        "resource_id": {
+          "description": "CKAN resource UUID; the only selector.",
+          "minLength": 1,
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "resource_name": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Human-readable resource label for diagnostics only; never used for selection.",
+          "title": "Resource Name"
         }
       },
       "required": [
         "feed_name",
-        "package_id"
+        "package_id",
+        "resource_id"
       ],
       "title": "CkanPackage",
       "type": "object"

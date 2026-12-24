@@ -106,13 +106,16 @@ both geometry paths.
 ### CKAN (Toronto)
 
 - **Base API:** `https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action`
-- Resolve current resources with `package_show` rather than hardcoding resource
-  UUIDs; the package metadata carries `last_modified` and the current resource
-  URLs.
-- **Preferred ingest path:** static CSV resolved from `package_show`, downloaded
-  with conditional `ETag` / `Last-Modified` headers. This avoids hundreds of
-  paged `datastore_search` calls and preserves `Content-Length`, `ETag`, and
-  `Last-Modified` that `/datastore/dump/` strips.
+- Each feed pins its static CSV with an explicit CKAN `resource_id` in
+  `ingestion/config/cities.yaml`. `package_show` resolves that resource's URL
+  and metadata; it is not used to choose among resources. Selection never uses
+  resource names, descriptions, URL text, or `last_modified` / `created`
+  timestamps. A missing, duplicated, or non-CSV configured resource fails the
+  source closed.
+- **Preferred ingest path:** the pinned static CSV resolved from
+  `package_show`, downloaded with conditional `ETag` / `Last-Modified` headers.
+  This avoids hundreds of paged `datastore_search` calls and preserves
+  `Content-Length`, `ETag`, and `Last-Modified` that `/datastore/dump/` strips.
 - **`datastore_search`:** supports `limit=0` counts, `sort=_id asc`, `offset`,
   and clean empty-tail termination (`records: []` past `total`). Useful as a
   secondary discovery/count path.
@@ -189,6 +192,24 @@ Shared behavior:
 | Cleared-since-2017 static CSV | `b41c3e9e-4d2d-4b09-a789-9569d8da407c` | `465,738` rows; `157,374,119` bytes | `ETag`, `Last-Modified`, `Content-Length` | **Recommended** |
 | Historical cleared 2000–2016 static CSV | `c647bdae-0127-425e-86e6-2d88ff0e2adf` | `155,623,064` bytes; `last_modified: 2025-07-08T16:18:22.175020` | `last_modified` metadata | Optional backfill |
 
+#### Resource Selection
+
+`ingestion/config/cities.yaml` pins the static CSV resource for each feed:
+
+| `feed_name` | `package_id` | `resource_id` | `enabled` | Role |
+| --- | --- | --- | --- | --- |
+| `active` | `building-permits-active-permits` | `dfce3b7b-4f17-4a9d-9155-5e390a5ffa97` | `true` | Default Active feed |
+| `cleared` | `building-permits-cleared-permits` | `b41c3e9e-4d2d-4b09-a789-9569d8da407c` | `true` | Default Cleared feed |
+| `historical` | `building-permits-cleared-permits` | `c647bdae-0127-425e-86e6-2d88ff0e2adf` | `false` | Opt-in 2000–2016 backfill |
+
+`resource_id` is the sole selector. The optional `resource_name` is a
+human-readable diagnostic label only; it never participates in selection.
+The adapter skips disabled feeds before making any HTTP request, so the default
+run resolves and downloads only Active and Cleared. Enabling `historical` adds
+a third feed whose rows carry the archive `_source_url`; Phase 3 can use that
+URL to deduplicate archive rows against Cleared. The archive is not downloaded
+or committed by this repository.
+
 Static CSV metadata observed on 2026-12-04:
 
 - Active: `last_modified: 2026-12-04T10:23:35.693335`; HTTP
@@ -199,15 +220,18 @@ Static CSV metadata observed on 2026-12-04:
   `"1796383461.179-157374119-1108808137"`.
 - The Active static CSV snapshot (`185,992` rows) differs from the Active
   datastore `total` (`185,810` rows) by `182` rows.
-- **Union:** `651,730` rows (`185,992` Active + `465,738` Cleared), with
+- **Default union:** `651,730` rows (`185,992` Active + `465,738` Cleared), with
   `1,279` distinct `(PERMIT_NUM, REVISION_NUM)` pairs appearing in both feeds.
-  Phase 3 Core must tag `_source_feed` and deduplicate deterministically.
+  Phase 3 Core must tag `_source_feed` and deduplicate deterministically. The
+  historical 2000–2016 archive is excluded from this default union and is only
+  ingested when `historical.enabled` is set to `true`.
 
 #### Pagination, Auth & Change Detection
 
 - No auth or cookies; CloudFront CDN; no standard rate-limit headers.
 - Recommended change detection: `package_show` resource `last_modified` plus
-  static CSV `ETag` / `Last-Modified`.
+  static CSV `ETag` / `Last-Modified`. `last_modified` is a change signal only;
+  it is not used to select a resource.
 - Fallback discovery: `datastore_search` with `limit=0`, `sort=_id asc`,
   `offset`, and empty-tail termination.
 - `datastore_search_sql` is WAF-blocked; do not design around it.
@@ -622,6 +646,7 @@ source of truth.
 | Contract field | Toronto | Brampton | Kitchener |
 | --- | --- | --- | --- |
 | `adapter_type` | `ckan_static_csv` | `arcgis_rest_geojson` | `arcgis_rest_geojson` |
+| `resource_selection` | Pinned `resource_id` per feed; `historical` disabled by default; `resource_name` is diagnostic only | n/a | n/a |
 | `csduid` | `3520005` | `3521010` | `3530013` |
 | `geometry_mode` | `oda_geocode` | `native_point` | `native_point` |
 | `pagination.mode` | `single_file` | `oid_keyset_snapshot` | `oid_keyset_snapshot` |
@@ -842,8 +867,9 @@ Licence URLs:
 - **`cities.yaml`:** `ingestion/config/cities.yaml` encodes the
   [Cross-City Contract Summary](#cross-city-contract-summary) values:
   `adapter_type`, `csduid`, `geometry_mode`, `pagination`, `change_detection`,
-  `source_timezone`, `pii_fields`, and `license`. The file is validated against
-  `contracts/cities.schema.json`.
+  `source_timezone`, `pii_fields`, and `license`. Toronto's CKAN feeds also pin
+  `resource_id`, optional diagnostic `resource_name`, and per-feed `enabled`.
+  The file is validated against `contracts/cities.schema.json`.
 - **Attribution (`docs/attribution.md`):** the consolidated, config-synced
   licence reference now exists. It carries the exact attribution strings and
   licence clauses from [Licences & Attribution](#licences--attribution),
@@ -857,7 +883,9 @@ Licence URLs:
   reprojection to DuckDB Core.
 - **Phase 3 Core:** deduplicate Toronto Active/Cleared, clean
   `EST_CONST_COST`, classify non-structural permit types, and apply
-  `ST_Contains` then `15 m` `ST_DWithin` with deterministic tie-breaking.
+  `ST_Contains` then `15 m` `ST_DWithin` with deterministic tie-breaking. When
+  the optional `historical` feed is enabled, archive rows carry the archive
+  `_source_url` so Phase 3 can deduplicate them against Cleared.
 - **Phase 4 observability:** alert on Kitchener staleness (the feed was ~5 weeks
   stale on 2026-12-04) and on missing/unchanged Toronto and Brampton
   validators.
