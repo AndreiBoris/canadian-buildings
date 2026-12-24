@@ -1,4 +1,4 @@
-"""Track B ``property_transactions`` consumer CLI.
+"""Transactions consumer CLI for the ``property_transactions`` stream.
 
 Inputs:
 - ``--mode stream``: Redpanda ``property_transactions`` topic.
@@ -66,7 +66,7 @@ FALLBACK_DATA_ORIGIN: Final = "synthetic"
 
 @dataclass(frozen=True)
 class TransactionRunSummary:
-    """Structured, machine-readable outcome of one Track B CLI run."""
+    """Structured, machine-readable outcome of one transactions-consumer CLI run."""
 
     schema_version: int
     mode: InputMode
@@ -177,7 +177,7 @@ def main(
     batch_id_factory: Callable[[str], str] = new_batch_id,
     fixtures_root: str | Path | None = None,
 ) -> int:
-    """Run the Track B consumer and return a process exit code.
+    """Run the transactions consumer and return a process exit code.
 
     Every collaborator is injectable so offline tests can exercise the real CLI
     path with a fake catalog and broker. Configuration, settings, and input

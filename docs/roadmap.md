@@ -129,7 +129,7 @@ Every ingestion contract requires provenance fields:
 
 Toronto Active and Cleared are two feeds under the single
 `toronto_building_permits` source ID; `_source_url` distinguishes the resource.
-Track A also carries `_ingested_at`, `_source_url`, and a nullable `_city`
+Source ingest also carries `_ingested_at`, `_source_url`, and a nullable `_city`
 (null for StatCan). `_chaos_mode` is required when `_data_origin` is `chaos` and
 must be absent otherwise.
 
@@ -201,9 +201,9 @@ configuration.
 
 | Phase / consumer | Scoped keys | Notes |
 | --- | --- | --- |
-| Phase 2 Track A — bulk static archives (StatCan ODB/ODA, Toronto CSV) | `landing_rw` and `warehouse_rw` | `landing_rw` caches the archive; the same Track A loader writes raw Iceberg with `warehouse_rw`. |
-| Phase 2 Track A — paginated ArcGIS REST (Brampton, Kitchener) | `warehouse_rw` | Direct `dlt` writes to `ingest_municipal.*`; no landing object. |
-| Phase 2 Track B (consumer) and Phase 3 (SQLMesh/DuckDB) | `warehouse_rw` | No landing or serving access. |
+| Phase 2 source ingest — bulk static archives (StatCan ODB/ODA, Toronto CSV) | `landing_rw` and `warehouse_rw` | `landing_rw` caches the archive; the same source ingest loader writes raw Iceberg with `warehouse_rw`. |
+| Phase 2 source ingest — paginated ArcGIS REST (Brampton, Kitchener) | `warehouse_rw` | Direct `dlt` writes to `ingest_municipal.*`; no landing object. |
+| Phase 2 transaction stream (consumer) and Phase 3 (SQLMesh/DuckDB) | `warehouse_rw` | No landing or serving access. |
 | Phase 6 (LanceDB) and Phase 7 (`.pmtiles`) | `serving_rw` for writes, `warehouse_rw` for reads | LanceDB's Rust `object_store` also needs `AWS_ALLOW_HTTP=true`, path-style access, and region `garage` from the shared settings. |
 
 `RUNTIME_ROLES` defines only `landing_rw`, `warehouse_rw`, and `serving_rw`;
@@ -236,7 +236,7 @@ annotation; `pii: true` is the Iceberg/OpenLineage tag written from it.
 ### Contract and config layout
 
 - Runtime ingestion and contract code lives under `src/canadian_buildings/`
-  (`ingest/` for adapters and the Track B consumer, `contracts/` for the shared
+  (`ingest/` for adapters and the transactions consumer, `contracts/` for the shared
   validation gateway).
 - `ingestion/config/` is YAML-only:
   [`http_defaults.yaml`](../ingestion/config/http_defaults.yaml),
@@ -385,7 +385,7 @@ All Phase 1 exit criteria are met:
 **Why this order:** it establishes immutable, catalog-governed state on local
 object storage with a config-only path to SeaweedFS or cloud S3 later.
 
-## 6. Phase 2 — Dual-track ingestion and the shift-left contract gateway
+## 6. Phase 2 — Source ingest, transaction stream, and the shift-left contract gateway
 
 ### Stack
 
@@ -399,7 +399,7 @@ destination toolkit.
 
 Split ingestion strictly by producer ownership.
 
-**Track A — external municipal and StatCan feeds (batch, raw,
+**Source ingest — external municipal and StatCan feeds (batch, raw,
 schema-on-read).** Adapters handle protocol transport, rate limiting, and
 pagination only. They perform zero column renaming and zero business logic.
 `dlt` uses `naming="direct"` and append-only writes with schema evolution
@@ -424,11 +424,11 @@ extension download. Each row carries `_ingested_at`, `_source_url`,
 at-least-once and append-only; Phase 3 dedups and performs idempotent `MERGE`.
 A per-city failure must not abort other cities (`fault_isolation`).
 
-**Track B — internal `property_transactions` stream (shift-left through
+**Transaction stream — internal `property_transactions` (shift-left through
 Redpanda).** `producer/` stays strictly isolated
 (`ALLOWED_IMPORTS["producer"] = frozenset()`). `--mode backfill` writes raw
 Zstd Parquet files for the historical seed; `--mode stream` publishes raw JSON
-events to Redpanda, including `--chaos bad-schema` payloads. The Track B
+events to Redpanda, including `--chaos bad-schema` payloads. The transactions
 consumer under `src/canadian_buildings/ingest/` reads both the Redpanda stream
 and the backfill Parquet and routes both through the shared validation gateway
 under `src/canadian_buildings/contracts/`. It commits valid rows to
@@ -453,20 +453,20 @@ schema-migration exercise.
 The PII tag placement rule from section 3 applies here: tags move from the
 Pydantic contract to Iceberg table properties to OpenLineage facets.
 
-Scoped keys: bulk Track A uses `landing_rw` and `warehouse_rw`; direct ArcGIS
-Track A and Track B use `warehouse_rw` only.
+Scoped keys: bulk source ingest uses `landing_rw` and `warehouse_rw`; direct
+ArcGIS source ingest and the transaction stream use `warehouse_rw` only.
 
-**Feasibility spike before cutting Track A tickets.** Run the Phase 2 spike in
+**Feasibility spike before cutting source ingest tickets.** Run the Phase 2 spike in
 section 12: Apache 2.0 OSS `dlt` on Python 3.14 against Lakekeeper/Garage, with
 `naming="direct"`, schema evolution, and DuckDB read-back. See section 12 for
 the pass/fail and fallback.
 
 ### Interfaces and dependencies
 
-Track A depends on the Phase 0 city config and fixtures. Track B depends on
-the `property_transactions` contract and the Phase 0 producer. Both depend on
-the Phase 1 landing and warehouse buckets. The `streaming` profile is enabled
-with `make infra-up INFRA_PROFILES="storage streaming"`; `INFRA_PROFILES`
+Source ingest depends on the Phase 0 city config and fixtures. The transaction
+stream depends on the `property_transactions` contract and the Phase 0 producer.
+Both depend on the Phase 1 landing and warehouse buckets. The `streaming` profile
+is enabled with `make infra-up INFRA_PROFILES="storage streaming"`; `INFRA_PROFILES`
 defaults to the active stack and can be narrowed with `INFRA_PROFILES=storage`
 or `SERVICES=...`.
 
@@ -474,7 +474,7 @@ or `SERVICES=...`.
 
 - The `dlt` + Python 3.14 + Lakekeeper spike is documented with its pass/fail
   result and fallback.
-- Track A raw tables use `naming="direct"` and
+- Source ingest raw tables use `naming="direct"` and
   `statcan_odb_raw.geom_wkt` is present and readable as WKT text.
 - Nested `property_transactions` events exercise unannounced schema breaks and
   land in the DLQ without stopping ingestion.
@@ -772,7 +772,7 @@ proven privacy and evaluation gates.
 
 **Spike result: passed, via the custom destination.** Apache 2.0 OSS `dlt`
 1.33.0 runs on the locked Python 3.14 interpreter, and `make lock`,
-`make host-venv`, and `make sbx-new` all succeed with it. The verified Track A
+`make host-venv`, and `make sbx-new` all succeed with it. The verified source ingest
 write path is the thin custom `@dlt.destination` backed by
 `get_iceberg_catalog()` from `src/canadian_buildings/lakehouse/`. The OSS
 `filesystem(table_format="iceberg")` candidate was eliminated before any code

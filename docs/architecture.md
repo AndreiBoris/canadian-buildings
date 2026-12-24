@@ -39,7 +39,7 @@ flowchart TB
     classDef ctrl fill:#1e1b4b,stroke:#818cf8,color:#eef2ff
     classDef serve fill:#3b0764,stroke:#c084fc,color:#faf5ff
 
-    subgraph PRODUCERS["Producers (Dual-Track Ownership)"]
+    subgraph PRODUCERS["Producers (Source Ingest & Transaction Stream)"]
         direction LR
         MUN["Municipal Open Data APIs<br/>(CKAN / ArcGIS)"]:::prod
         STAT["StatCan Static Archives<br/>(ODB + ODA)"]:::prod
@@ -137,12 +137,12 @@ flowchart TB
     MART --> MAP
 ```
 
-Track A splits by transport: bulk static archives (StatCan ODB/ODA, Toronto
+Source ingest splits by transport: bulk static archives (StatCan ODB/ODA, Toronto
 CSV) cache in `landing/` with `ETag`/`Last-Modified` and then load through
 `dlt`; Brampton and Kitchener ArcGIS REST pages write directly to
 `ingest_municipal.*`. Both paths use `dlt` `naming="direct"` and preserve raw
 column names. ODB geometry is stored as WKT in
-`ingest_municipal.statcan_odb_raw.geom_wkt`. Both Track B inputs — the Redpanda
+`ingest_municipal.statcan_odb_raw.geom_wkt`. Both transaction stream inputs — the Redpanda
 stream and the backfill Parquet — pass through the same contract gateway.
 
 ## Spatial & Temporal Entity Sketch

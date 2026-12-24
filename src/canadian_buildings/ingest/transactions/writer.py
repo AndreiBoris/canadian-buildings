@@ -1,4 +1,4 @@
-"""Arrow conversion and Iceberg appends for the Track B consumer."""
+"""Arrow conversion and Iceberg appends for the transactions consumer."""
 
 from __future__ import annotations
 

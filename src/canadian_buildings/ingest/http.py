@@ -1,4 +1,4 @@
-"""Retrying, rate-limited HTTP client shared by Track A adapters.
+"""Retrying, rate-limited HTTP client shared by source ingest adapters.
 
 Policy comes from ``ingestion/config/http_defaults.yaml`` through
 ``canadian_buildings.config.HttpDefaults``. Errors never carry a response body

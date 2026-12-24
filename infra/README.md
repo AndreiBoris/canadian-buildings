@@ -21,7 +21,7 @@ everything here is admin-only. The target system boundary is in
 | Postgres 18 | `127.0.0.1:5432` | Shared metadata DB with per-service owner roles. |
 | Lakekeeper | `127.0.0.1:8181` | Iceberg REST catalog; local `allowall` auth; bootstrap with `make infra-bootstrap-lakekeeper`. |
 | Lakekeeper migrate | none | One-shot; exits after migrations. |
-| Redpanda | `127.0.0.1:19092` | Local Kafka broker for Track B; bootstrap with `make infra-bootstrap INFRA_PROFILES=streaming`. |
+| Redpanda | `127.0.0.1:19092` | Local Kafka broker for the transaction stream; bootstrap with `make infra-bootstrap INFRA_PROFILES=streaming`. |
 
 All host ports are bound to `127.0.0.1`. The `s3.local` name is a Compose
 network alias; add `127.0.0.1 s3.local` to `/etc/hosts` for host-side S3 access.

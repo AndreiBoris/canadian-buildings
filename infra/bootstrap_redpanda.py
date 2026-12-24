@@ -1,4 +1,4 @@
-"""Idempotent Redpanda bootstrap for the Track B property-transactions topic.
+"""Idempotent Redpanda bootstrap for the ``property_transactions`` topic.
 
 The module is host-only tooling: ``make infra-bootstrap`` passes the shared env
 file explicitly, and no credential is written to disk or printed. The broker is

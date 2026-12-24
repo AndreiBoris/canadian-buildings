@@ -1,4 +1,4 @@
-"""Command-line entrypoint for the shared Track A ingestion runtime.
+"""Command-line entrypoint for the shared source ingest runtime.
 
 Exit codes: ``0`` all sources succeeded, ``1`` at least one source failed,
 ``2`` usage or configuration error. The structured summary is the only thing
@@ -20,7 +20,7 @@ from canadian_buildings.config import IngestionConfig, load_ingestion_config
 from canadian_buildings.env_file import resolve_environ
 from canadian_buildings.lakehouse.settings import LakehouseSettings
 
-from .adapters import TrackAAdapter
+from .adapters import SourceAdapter
 from .errors import IngestError
 from .http import HttpClient
 from .iceberg_destination import (
@@ -41,7 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser for ``python -m canadian_buildings.ingest``."""
     parser = argparse.ArgumentParser(
         prog="canadian-buildings-ingest",
-        description="Run Track A raw ingestion through the shared dlt runtime.",
+        description="Run source ingestion through the shared dlt runtime.",
     )
     parser.add_argument(
         "--source",
@@ -74,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _list_sources(registry: Mapping[str, TrackAAdapter]) -> str:
+def _list_sources(registry: Mapping[str, SourceAdapter]) -> str:
     return json.dumps(
         {
             "sources": [
@@ -94,7 +94,7 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     environ: Mapping[str, str] | None = None,
-    adapters: Mapping[str, TrackAAdapter] | None = None,
+    adapters: Mapping[str, SourceAdapter] | None = None,
     config: IngestionConfig | None = None,
     settings: LakehouseSettings | None = None,
     destination_factory: Callable[..., RawIcebergDestination] = build_raw_iceberg_destination,
@@ -139,7 +139,7 @@ def main(
 
     selected = list(dict.fromkeys(args.source)) if args.source else sorted(registry)
     if not selected:
-        print("error: no Track A adapters are registered", file=sys.stderr)
+        print("error: no source ingest adapters are registered", file=sys.stderr)
         return 2
     unknown = [source_id for source_id in selected if source_id not in registry]
     if unknown:

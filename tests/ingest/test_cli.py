@@ -346,7 +346,7 @@ def test_empty_registry_exits_2(
     exit_code = _main(["--offline"], settings, FakeCatalog(), tmp_path, {})
 
     assert exit_code == 2
-    assert "no Track A adapters" in capsys.readouterr().err
+    assert "no source ingest adapters" in capsys.readouterr().err
 
 
 def test_in_repo_pipelines_dir_exits_2(

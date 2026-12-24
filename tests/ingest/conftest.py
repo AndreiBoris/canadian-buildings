@@ -1,4 +1,4 @@
-"""Shared fixtures for the Track A runtime tests.
+"""Shared fixtures for the source ingest runtime tests.
 
 The socket guard is autouse for the whole directory, so the "zero outbound
 network attempts" requirement is enforced for every test, including the existing

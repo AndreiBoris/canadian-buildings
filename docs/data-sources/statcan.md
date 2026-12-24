@@ -38,7 +38,7 @@ The versions, download URLs, CRS, and licence metadata above are codified in
 `ingestion/config/federal_sources.yaml` and validated against
 `contracts/federal_sources.schema.json`.
 
-The Track A adapters under `src/canadian_buildings/ingest/statcan/` consume
+The source ingest adapters under `src/canadian_buildings/ingest/statcan/` consume
 those entries directly: the ODB adapter reads all three Ontario shards, the ODA
 adapter reads the single Ontario zip, both keep source values verbatim and
 filter rows to the enabled city `csduid`s, and ODB geometry is stored as

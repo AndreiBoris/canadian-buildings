@@ -1,1 +1,1 @@
-"""Runtime streaming settings for the Track B property-transactions stream."""
+"""Runtime streaming settings for the ``property_transactions`` transaction stream."""

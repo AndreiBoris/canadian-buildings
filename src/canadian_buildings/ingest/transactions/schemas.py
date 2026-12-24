@@ -1,4 +1,4 @@
-"""Static Iceberg schemas and idempotent table preparation for Track B.
+"""Static Iceberg schemas and idempotent table preparation for the transaction stream.
 
 The Iceberg schemas are the source of truth: Arrow schemas are derived once via
 ``schema_to_pyarrow`` so ``event_ts`` and ``_ingested_at`` are always

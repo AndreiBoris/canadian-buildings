@@ -1,4 +1,4 @@
-"""Deterministic doubles for the Track A runtime's external boundaries.
+"""Deterministic doubles for the source ingest runtime's external boundaries.
 
 These are S3, Iceberg-catalog, and adapter doubles, not internal collaborator
 mocks: each one records the calls the runtime makes at a real external
@@ -266,7 +266,7 @@ class FakeCatalog:
 
 @dataclass
 class StubAdapter:
-    """A synthetic Track A adapter used only by tests."""
+    """A synthetic source ingest adapter used only by tests."""
 
     source: SourceSpec
     batch_factory: Callable[[AdapterContext], Iterable[AdapterBatch]]

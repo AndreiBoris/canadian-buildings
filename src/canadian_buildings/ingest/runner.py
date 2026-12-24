@@ -1,4 +1,4 @@
-"""Per-source Track A execution with fault isolation.
+"""Per-source ingest execution with fault isolation.
 
 One failing source is recorded in the run summary and never aborts the healthy
 ones. The catalog is opened once per run; if it cannot be opened, every source
@@ -24,8 +24,8 @@ from canadian_buildings.config import IngestionConfig, fixtures_dir
 from canadian_buildings.lakehouse.redaction import redact_secrets
 from canadian_buildings.lakehouse.settings import LakehouseSettings
 
-from .adapters import AdapterContext, TrackAAdapter
-from .envelope import EnvelopeContext, TrackADataOrigin
+from .adapters import AdapterContext, SourceAdapter
+from .envelope import EnvelopeContext, SourceDataOrigin
 from .http import HttpClient, http_policy
 from .iceberg_destination import (
     INGEST_NAMESPACE,
@@ -126,7 +126,7 @@ def _failed(
 
 
 def run_sources(
-    adapters: Sequence[TrackAAdapter],
+    adapters: Sequence[SourceAdapter],
     *,
     config: IngestionConfig,
     settings: LakehouseSettings,
@@ -150,7 +150,7 @@ def run_sources(
     """
     env = os.environ if environ is None else environ
     ensure_dlt_runtime_env(pipelines_dir)
-    data_origin: TrackADataOrigin = "synthetic" if mode == "fixtures" else "real"
+    data_origin: SourceDataOrigin = "synthetic" if mode == "fixtures" else "real"
 
     http: HttpClient | None = None
     if mode == "live":
@@ -201,13 +201,13 @@ def run_sources(
 
 
 def _run_one(
-    adapter: TrackAAdapter,
+    adapter: SourceAdapter,
     *,
     destination: RawIcebergDestination | None,
     catalog_error: str | None,
     settings: LakehouseSettings,
     mode: DataMode,
-    data_origin: TrackADataOrigin,
+    data_origin: SourceDataOrigin,
     http: HttpClient | None,
     landing_factory: Callable[..., LandingCache],
     pipelines_dir: Path,
@@ -251,7 +251,7 @@ def _run_one(
             table_name=spec.table_name,
             envelope=envelope,
             pipelines_dir=pipelines_dir,
-            pipeline_name=f"track_a_{spec.source_id}",
+            pipeline_name=f"source_{spec.source_id}",
         )
         return SourceResult(
             source_id=spec.source_id,

@@ -1,4 +1,4 @@
-"""Runtime streaming settings for the Track B property-transactions stream.
+"""Runtime streaming settings for the ``property_transactions`` transaction stream.
 
 Admin-only infrastructure configuration lives in ``infra/settings.py``. This
 module never reads broker credentials, S3 keys, or Compose secrets: the local
@@ -24,6 +24,8 @@ from canadian_buildings.env_file import resolve_environ
 
 KAFKA_BOOTSTRAP_SERVERS_DEFAULT: Final = "127.0.0.1:19092"
 PROPERTY_TRANSACTIONS_TOPIC: Final = "property_transactions"
+# The default group name is a stable external identifier: renaming it would
+# reset committed offsets for every existing consumer.
 CONSUMER_GROUP_DEFAULT: Final = "canadian-buildings-track-b"
 
 ENV_KAFKA_BOOTSTRAP_SERVERS: Final = "STREAMING_KAFKA_BOOTSTRAP_SERVERS"

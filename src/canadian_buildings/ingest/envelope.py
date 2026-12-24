@@ -1,4 +1,4 @@
-"""Track A row provenance envelope.
+"""Source ingest row provenance envelope.
 
 Every raw row carries the same six ``_``-prefixed fields. They are injected
 before ``dlt`` sees the row, because the destination receives an already
@@ -18,7 +18,7 @@ from canadian_buildings.config import DataOrigin
 
 from .errors import EnvelopeCollisionError, IngestConfigError
 
-type TrackADataOrigin = Literal["real", "synthetic"]
+type SourceDataOrigin = Literal["real", "synthetic"]
 
 ENVELOPE_FIELDS: Final[frozenset[str]] = frozenset(
     {
@@ -44,7 +44,7 @@ ENVELOPE_COLUMNS: Final[dict[str, dict[str, Any]]] = {
     "_data_origin": {"data_type": "text", "nullable": False},
 }
 
-_TRACK_A_ORIGINS: Final[frozenset[str]] = frozenset(get_args(TrackADataOrigin.__value__))
+_SOURCE_ORIGINS: Final[frozenset[str]] = frozenset(get_args(SourceDataOrigin.__value__))
 _CONFIGURED_ORIGINS: Final[frozenset[str]] = frozenset(get_args(DataOrigin))
 
 
@@ -57,7 +57,7 @@ class EnvelopeContext:
     source_id: str
     batch_id: str
     city: str | None
-    data_origin: TrackADataOrigin
+    data_origin: SourceDataOrigin
 
     def __post_init__(self) -> None:
         if self.ingested_at.tzinfo is None or self.ingested_at.utcoffset() is None:
@@ -70,9 +70,9 @@ class EnvelopeContext:
             if not value.strip():
                 raise IngestConfigError(f"{field_name} must not be empty")
         origin = str(self.data_origin)
-        if origin not in _TRACK_A_ORIGINS or origin not in _CONFIGURED_ORIGINS:
+        if origin not in _SOURCE_ORIGINS or origin not in _CONFIGURED_ORIGINS:
             raise IngestConfigError(
-                f"_data_origin must be one of {sorted(_TRACK_A_ORIGINS)}; got {origin!r}"
+                f"_data_origin must be one of {sorted(_SOURCE_ORIGINS)}; got {origin!r}"
             )
 
 
@@ -80,7 +80,7 @@ def apply_envelope(
     rows: Iterable[Mapping[str, Any]],
     context: EnvelopeContext,
 ) -> Iterator[dict[str, Any]]:
-    """Return each upstream row plus the Track A envelope.
+    """Return each upstream row plus the source ingest envelope.
 
     A reserved-column collision raises on the offending row rather than
     overwriting upstream data. Every row is checked, not only the first: a

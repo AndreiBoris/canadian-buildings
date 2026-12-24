@@ -655,7 +655,7 @@ def test_settings_and_streaming_settings_resolve_from_env_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    env_file = tmp_path / "track-b.env"
+    env_file = tmp_path / "transactions-consumer.env"
     env_file.write_text(
         "\n".join(
             [

@@ -133,12 +133,11 @@ pretty JSON array output and prints no summary.
 
 ## What is deliberately absent
 
-- The Track B consumer and Iceberg DLQ writer (ticket `#103`).
-- Live Redpanda publish/consume tests (ticket `#104`).
+- Live end-to-end Redpanda producer/consumer tests (ticket `#104`).
 - `--time-scale 60x` burn-in mode (Phase 7).
 - `chaos.py` targets against Soda, Marquez, LanceDB, or OpenLineage erasure
   (Phases 5 and 7).
 
-When the Track B consumer lands, it reads both the Redpanda stream and the
-backfill Parquet and routes both through the shared validation gateway; the
-producer boundary and CI do not change.
+The transactions consumer reads both the Redpanda stream and the backfill
+Parquet and routes both through the shared validation gateway; the producer
+boundary and CI do not change.

@@ -1,4 +1,4 @@
-"""StatCan ODA/ODB Track A adapters: filtering, provenance, and archive I/O."""
+"""StatCan ODA/ODB source ingest adapters: filtering, provenance, and archive I/O."""
 
 from __future__ import annotations
 

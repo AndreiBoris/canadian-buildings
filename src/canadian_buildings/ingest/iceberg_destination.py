@@ -327,7 +327,7 @@ def ensure_dlt_runtime_env(pipelines_dir: Path) -> dict[str, str]:
 
 
 def _domain_error(exc: BaseException) -> BaseException | None:
-    """Return the first Track A error wrapped by ``dlt``, if any.
+    """Return the first source ingest error wrapped by ``dlt``, if any.
 
     ``PipelineStepFailed`` hides the real failure behind ``.exception`` and, for
     load jobs, an extra ``LoadClientJobRetry``. Walking the chain (cycle-guarded)

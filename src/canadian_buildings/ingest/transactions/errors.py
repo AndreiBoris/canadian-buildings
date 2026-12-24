@@ -1,4 +1,4 @@
-"""Typed failures and diagnostic redaction for the Track B consumer.
+"""Typed failures and diagnostic redaction for the transactions consumer.
 
 Every message produced here is credential-free and PII-free: catalog, S3, and
 broker errors pass through :func:`sanitized_error`, which removes scoped keys
@@ -25,7 +25,7 @@ MIN_REDACTABLE_LENGTH: Final = 3
 
 
 class TransactionIngestError(RuntimeError):
-    """A Track B runtime failure whose message is safe to print."""
+    """A transactions-consumer runtime failure whose message is safe to print."""
 
 
 class TransactionInputError(ValueError):

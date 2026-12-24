@@ -1,4 +1,4 @@
-"""StatCan ODB v3 (Ontario) Track A adapter.
+"""StatCan ODB v3 (Ontario) source ingest adapter.
 
 ODB ships as three zipped GeoPackages. A GeoPackage is a SQLite database, so
 the archive is read with stdlib ``sqlite3`` and only the geometry BLOB is
