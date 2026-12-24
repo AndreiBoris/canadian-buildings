@@ -1,9 +1,9 @@
-"""Built-in municipal Track A adapters and their registration hook."""
+"""Built-in municipal source ingest adapters and their registration hook."""
 
 from __future__ import annotations
 
 from canadian_buildings.config.models import ArcgisCity, City, CkanCity, IngestionConfig
-from canadian_buildings.ingest.adapters import TrackAAdapter
+from canadian_buildings.ingest.adapters import SourceAdapter
 from canadian_buildings.ingest.errors import IngestConfigError
 from canadian_buildings.ingest.registry import register_adapter, registered_adapters
 
@@ -12,7 +12,7 @@ from .ckan import CkanStaticCsvAdapter
 from .common import municipal_table_name
 
 
-def build_adapter(city: City) -> TrackAAdapter:
+def build_adapter(city: City) -> SourceAdapter:
     """Return the built-in adapter for one configured city."""
     if isinstance(city, CkanCity):
         return CkanStaticCsvAdapter(city)
@@ -29,7 +29,7 @@ def register_builtin_adapters(config: IngestionConfig) -> None:
     fails closed so a stale adapter cannot survive a config change.
     """
     existing = registered_adapters()
-    pending: list[TrackAAdapter] = []
+    pending: list[SourceAdapter] = []
     for city in config.cities:
         if not city.enabled:
             continue

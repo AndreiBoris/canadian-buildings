@@ -572,7 +572,7 @@ def test_toronto_permit_address_matches_oda_join_key() -> None:
     assert permit_keys & oda_keys == {(toronto.csduid, "123", "FAKE", "ST", "")}
 
 
-def test_track_a_fixtures_have_no_envelope_columns() -> None:
+def test_source_fixtures_have_no_envelope_columns() -> None:
     for source_id in (
         "statcan_odb_v3_on",
         "statcan_oda_v1_on",

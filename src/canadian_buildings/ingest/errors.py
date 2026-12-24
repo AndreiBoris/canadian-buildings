@@ -1,4 +1,4 @@
-"""Typed failures for the shared Track A ingestion runtime.
+"""Typed failures for the shared source ingest runtime.
 
 Messages on these exceptions are credential-free by construction: every raise
 site passes the underlying text through ``redact_secrets`` and uses
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 
 class IngestError(RuntimeError):
-    """Base class for Track A failures that are safe to print."""
+    """Base class for source ingest failures that are safe to print."""
 
 
 class IngestConfigError(IngestError):
@@ -21,7 +21,7 @@ class OfflineModeError(IngestError):
 
 
 class EnvelopeCollisionError(IngestError):
-    """An upstream row already carries a reserved Track A envelope column."""
+    """An upstream row already carries a reserved source ingest envelope column."""
 
 
 class HttpError(IngestError):

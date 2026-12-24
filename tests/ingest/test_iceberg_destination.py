@@ -63,7 +63,7 @@ def _write(
     tmp_path: Path,
     *,
     table_name: str = "permits_raw",
-    pipeline_name: str = "track_a_test",
+    pipeline_name: str = "source_test",
     envelope: EnvelopeContext | None = None,
     source_url: str = SOURCE_URL,
 ) -> int:
@@ -306,7 +306,7 @@ def test_lazy_generator_value_error_preserves_leaf_type_and_detail(
             table_name="permits_raw",
             envelope=_envelope(),
             pipelines_dir=tmp_path / "pipelines",
-            pipeline_name="track_a_value_error",
+            pipeline_name="source_value_error",
         )
 
     message = str(exc_info.value)
@@ -334,7 +334,7 @@ def test_lazy_batch_generator_collision_surfaces_as_envelope_error(
             table_name="permits_raw",
             envelope=_envelope(),
             pipelines_dir=tmp_path / "pipelines",
-            pipeline_name="track_a_collision",
+            pipeline_name="source_collision",
         )
 
     assert exc_info.value.__cause__ is None
@@ -363,7 +363,7 @@ def test_failed_run_then_healthy_run_recovers(
     assert count == 1
     assert [batch.column("PERMIT_NUM").to_pylist() for batch in table.appended] == [["0"], ["2"]]
     pipeline = dlt.pipeline(
-        pipeline_name="track_a_test",
+        pipeline_name="source_test",
         destination=destination.destination,
         dataset_name=destination.namespace,
         pipelines_dir=str(tmp_path / "pipelines"),
@@ -389,7 +389,7 @@ def test_federal_rows_keep_a_nullable_city_column(
         [{"id": "0" * 32, "csduid": "3520005"}],
         tmp_path,
         table_name="statcan_odb_raw",
-        pipeline_name="track_a_statcan_odb",
+        pipeline_name="source_statcan_odb",
         envelope=envelope,
         source_url="https://example.invalid/ODB_v3_ON_1.zip",
     )
@@ -463,11 +463,11 @@ def test_state_is_isolated_between_pipeline_directories(
         table_name="permits_raw",
         envelope=_envelope(),
         pipelines_dir=second_state,
-        pipeline_name="track_a_test",
+        pipeline_name="source_test",
     )
 
-    assert (first_state / "track_a_test" / "state.json").is_file()
-    assert (second_state / "track_a_test" / "state.json").is_file()
+    assert (first_state / "source_test" / "state.json").is_file()
+    assert (second_state / "source_test" / "state.json").is_file()
     assert Path(run_context.active().data_dir) == second_state / ".dlt-data"
     assert Path(run_context.active().local_dir) == second_state / ".dlt-project"
     assert not (repo_root / ".dlt").exists()
@@ -497,7 +497,7 @@ def test_write_rows_rejects_invalid_table_name_before_any_state(
             table_name=table_name,
             envelope=_envelope(),
             pipelines_dir=pipelines_dir,
-            pipeline_name="track_a_invalid",
+            pipeline_name="source_invalid",
         )
 
     assert catalog.tables == {}
@@ -517,5 +517,5 @@ def test_write_rows_requires_an_envelope(
             [AdapterBatch(source_url=SOURCE_URL, rows=[{"a": "b"}])],
             table_name="permits_raw",
             pipelines_dir=tmp_path / "pipelines",
-            pipeline_name="track_a_test",
+            pipeline_name="source_test",
         )

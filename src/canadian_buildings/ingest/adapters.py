@@ -1,6 +1,6 @@
-"""Pluggable Track A adapter interface.
+"""Pluggable source ingest adapter interface.
 
-Municipal (``#99``) and StatCan (``#100``) adapters implement ``TrackAAdapter``
+Municipal (``#99``) and StatCan (``#100``) adapters implement ``SourceAdapter``
 and register themselves; the shared runtime owns transport policy, landing
 caching, the provenance envelope, and the Iceberg write path.
 
@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from .envelope import TrackADataOrigin
+from .envelope import SourceDataOrigin
 from .http import HttpClient
 from .landing import LandingCache
 
@@ -56,7 +56,7 @@ class AdapterContext:
 
     spec: SourceSpec
     offline: bool
-    data_origin: TrackADataOrigin
+    data_origin: SourceDataOrigin
     batch_id: str
     ingested_at: datetime
     http: HttpClient | None
@@ -64,8 +64,8 @@ class AdapterContext:
     fixtures_root: Path
 
 
-class TrackAAdapter(Protocol):
-    """Protocol implemented by every Track A source adapter."""
+class SourceAdapter(Protocol):
+    """Protocol implemented by every source ingest adapter."""
 
     def spec(self) -> SourceSpec:
         """Return the source identity and target raw table."""

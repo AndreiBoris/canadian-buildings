@@ -59,7 +59,7 @@ def _is_forbidden_module(name: str) -> bool:
     return any(name == module or name.startswith(f"{module}.") for module in FORBIDDEN_MODULES)
 
 
-def test_track_b_does_not_import_dlt_or_track_a_write_paths() -> None:
+def test_track_b_does_not_import_dlt_or_source_write_paths() -> None:
     violations: list[str] = []
     for path in _modules():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))

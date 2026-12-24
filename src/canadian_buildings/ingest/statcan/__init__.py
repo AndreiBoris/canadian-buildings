@@ -1,4 +1,4 @@
-"""Built-in StatCan Track A adapters and their registration hook."""
+"""Built-in StatCan source ingest adapters and their registration hook."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from canadian_buildings.config.models import (
     GpkgZipFederalSource,
     IngestionConfig,
 )
-from canadian_buildings.ingest.adapters import TrackAAdapter
+from canadian_buildings.ingest.adapters import SourceAdapter
 from canadian_buildings.ingest.errors import IngestConfigError
 from canadian_buildings.ingest.registry import register_adapter, registered_adapters
 
@@ -17,7 +17,7 @@ from .oda import StatcanOdaAdapter
 from .odb import StatcanOdbAdapter
 
 
-def build_adapter(source: FederalSource, csduids: frozenset[str]) -> TrackAAdapter:
+def build_adapter(source: FederalSource, csduids: frozenset[str]) -> SourceAdapter:
     """Return the built-in adapter for one configured federal source."""
     # Validate the table mapping first: a new federal source in the YAML must
     # add an explicit raw table instead of inheriting a same-format adapter.
@@ -38,7 +38,7 @@ def register_statcan_adapters(config: IngestionConfig) -> None:
     """
     csduids = configured_csduids(config)
     existing = registered_adapters()
-    pending: list[TrackAAdapter] = []
+    pending: list[SourceAdapter] = []
     for source in config.federal_sources:
         adapter = build_adapter(source, csduids)
         current = existing.get(source.source_id)

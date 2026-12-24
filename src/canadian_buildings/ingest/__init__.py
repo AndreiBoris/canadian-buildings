@@ -1,15 +1,15 @@
-"""Shared Track A ingestion runtime for municipal and StatCan raw feeds.
+"""Shared source ingest runtime for municipal and StatCan raw feeds.
 
 Adapters (``#99``/``#100``) register here and reuse one raw-Iceberg writer, one
 ``landing/`` cache, one provenance envelope, and one offline-capable runner.
 """
 
-from .adapters import AdapterBatch, AdapterContext, SourceSpec, TrackAAdapter
+from .adapters import AdapterBatch, AdapterContext, SourceAdapter, SourceSpec
 from .envelope import (
     ENVELOPE_COLUMNS,
     ENVELOPE_FIELDS,
     EnvelopeContext,
-    TrackADataOrigin,
+    SourceDataOrigin,
     apply_envelope,
 )
 from .errors import (
@@ -74,13 +74,13 @@ __all__ = [
     "OfflineModeError",
     "RawIcebergDestination",
     "RunSummary",
+    "SourceAdapter",
+    "SourceDataOrigin",
     "SourceFormatError",
     "SourceResult",
     "SourceSpec",
     "StatcanOdaAdapter",
     "StatcanOdbAdapter",
-    "TrackAAdapter",
-    "TrackADataOrigin",
     "apply_envelope",
     "build_adapter",
     "build_raw_iceberg_destination",

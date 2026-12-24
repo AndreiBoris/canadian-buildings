@@ -42,11 +42,11 @@ def test_replace_registration_is_explicit() -> None:
 
 
 def test_missing_adapter_raises() -> None:
-    with pytest.raises(IngestConfigError, match="no Track A adapter registered"):
+    with pytest.raises(IngestConfigError, match="no source ingest adapter registered"):
         get_adapter("registry_never_registered")
 
 
-def test_stub_adapter_is_a_track_a_adapter() -> None:
+def test_stub_adapter_is_a_source_adapter() -> None:
     adapter = StubAdapter(
         source=rows_adapter("registry_protocol_source", [{"a": "b"}]).source,
         batch_factory=lambda context: [AdapterBatch(source_url="https://x.invalid", rows=[])],

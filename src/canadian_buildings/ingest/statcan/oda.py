@@ -1,4 +1,4 @@
-"""StatCan ODA v1 (Ontario) Track A adapter.
+"""StatCan ODA v1 (Ontario) source ingest adapter.
 
 ODA is a zipped UTF-8 CSV of addresses. Rows are kept verbatim as strings
 (``all_varchar``), so zero-padded ``id`` values and non-numeric ``street_no``

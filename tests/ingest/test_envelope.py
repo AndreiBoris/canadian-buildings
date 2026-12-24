@@ -1,4 +1,4 @@
-"""Track A provenance envelope contract."""
+"""Source ingest provenance envelope contract."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from canadian_buildings.config import DataOrigin
 from canadian_buildings.ingest.envelope import (
     ENVELOPE_FIELDS,
     EnvelopeContext,
-    TrackADataOrigin,
+    SourceDataOrigin,
     apply_envelope,
 )
 from canadian_buildings.ingest.errors import EnvelopeCollisionError, IngestConfigError
@@ -90,8 +90,8 @@ def test_ingested_at_is_normalized_to_utc() -> None:
 def test_origin_is_a_subset_of_data_origin_and_rejects_chaos() -> None:
     from typing import get_args
 
-    assert set(get_args(TrackADataOrigin.__value__)) == {"real", "synthetic"}
-    assert set(get_args(TrackADataOrigin.__value__)) <= set(get_args(DataOrigin))
+    assert set(get_args(SourceDataOrigin.__value__)) == {"real", "synthetic"}
+    assert set(get_args(SourceDataOrigin.__value__)) <= set(get_args(DataOrigin))
 
     with pytest.raises(IngestConfigError, match="_data_origin"):
         _context(data_origin=cast(Any, "chaos"))
