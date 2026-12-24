@@ -1,4 +1,4 @@
-"""Boundary doubles for the Track B consumer tests.
+"""Boundary doubles for the transactions consumer tests.
 
 These are broker, catalog, and Iceberg-table doubles, not internal collaborator
 mocks: each records the observable contract (appended Arrow rows, table

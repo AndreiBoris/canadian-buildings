@@ -1,4 +1,4 @@
-"""Guard the Track B boundary: direct Iceberg writes only, no dlt/S3 clients."""
+"""Guard the transactions-consumer boundary: direct Iceberg writes only, no dlt/S3 clients."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def _is_forbidden_module(name: str) -> bool:
     return any(name == module or name.startswith(f"{module}.") for module in FORBIDDEN_MODULES)
 
 
-def test_track_b_does_not_import_dlt_or_source_write_paths() -> None:
+def test_transactions_consumer_does_not_import_dlt_or_source_write_paths() -> None:
     violations: list[str] = []
     for path in _modules():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -79,7 +79,7 @@ def test_track_b_does_not_import_dlt_or_source_write_paths() -> None:
     assert not violations, "\n".join(violations)
 
 
-def test_track_b_does_not_reference_landing_or_serving_roles() -> None:
+def test_transactions_consumer_does_not_reference_landing_or_serving_roles() -> None:
     violations: list[str] = []
     for path in _modules():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))

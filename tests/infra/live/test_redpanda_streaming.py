@@ -1,4 +1,4 @@
-"""Live Redpanda contract for the Track B property-transactions stream."""
+"""Live Redpanda contract for the ``property_transactions`` transaction stream."""
 
 from __future__ import annotations
 

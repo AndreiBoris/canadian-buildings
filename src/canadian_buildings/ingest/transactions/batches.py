@@ -1,4 +1,4 @@
-"""Gateway routing and pass/DLQ commits for one Track B micro-batch."""
+"""Gateway routing and pass/DLQ commits for one transaction-stream micro-batch."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Input seams for the Track B consumer: Redpanda, Parquet, and JSONL.
+"""Input seams for the transactions consumer: Redpanda, Parquet, and JSONL.
 
 The stream loop is deliberately bounded: ``batch_size`` caps a micro-batch,
 ``max_messages`` caps the run, and ``idle_timeout`` ends a run that has drained.

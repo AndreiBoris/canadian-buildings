@@ -1,4 +1,4 @@
-"""Static schemas, table preparation, and Arrow append contract for Track B."""
+"""Static schemas, table preparation, and Arrow append contract for the transaction stream."""
 
 from __future__ import annotations
 

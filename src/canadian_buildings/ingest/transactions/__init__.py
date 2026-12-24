@@ -1,4 +1,4 @@
-"""Track B consumer for the synthetic ``property_transactions`` stream."""
+"""Transactions consumer for the synthetic ``property_transactions`` stream."""
 
 from __future__ import annotations
 

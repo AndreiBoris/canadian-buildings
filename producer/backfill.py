@@ -90,7 +90,7 @@ def build_table(records: Sequence[Mapping[str, object]]) -> pa.Table:
     The batch schema is inferred so a uniform ``bad-schema`` mutation remains
     representable (for example ``--count 1``). Null-typed top-level columns and
     null-typed nested party/encumbrance fields are replaced with canonical types
-    because PyIceberg and the Track B consumer reject ``pa.null()``.
+    because PyIceberg and the transactions consumer reject ``pa.null()``.
     """
     inferred = _infer_table(records)
     schema = _schema_from_inferred(inferred.schema)

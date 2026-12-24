@@ -1,4 +1,4 @@
-"""Gateway routing and pass/DLQ commit behavior for Track B batches."""
+"""Gateway routing and pass/DLQ commit behavior for transaction-stream batches."""
 
 from __future__ import annotations
 
