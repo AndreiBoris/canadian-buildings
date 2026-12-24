@@ -877,6 +877,6 @@ Licence URLs:
   city.
 - Socrata, Ottawa, and Hamilton were not surveyed.
 - Phase 0 wrote no production HTTP adapters or SQLMesh normalization models.
-  The Phase 2 Track A adapters now exist (see
+  The Phase 2 source ingest adapters now exist (see
   [Downstream Implications](#downstream-implications)), and the `cities.yaml`
   entries are committed.

@@ -11,16 +11,18 @@ synthetic property-transactions stream into a privacy-safe, time-aware dataset
 for maps and analysis. The long-term product is a zoomable map with a time slider,
 backed by de-identified core tables and a semantic/MCP layer. Today the repo ships
 validated source config and generated JSON Schemas, synthetic-only fixtures, an
-isolated transaction generator, a fail-closed offline quality gate, and a local
-Garage/Postgres/Lakekeeper stack with runtime clients and live tests; ingestion
-adapters, transformations, orchestration, and the map are not built yet.
+isolated transaction generator, a fail-closed offline quality gate, the local
+Garage/Postgres/Lakekeeper storage stack and Redpanda streaming stack with
+runtime clients and live tests, and the source ingest adapters with the
+transactions consumer; transformations, orchestration, and the map are not built
+yet.
 
 ## Implemented vs. target design
 
 | Shipped on `main` | Target design (not built) |
 | --- | --- |
-| **Contracts:** validated ODB/ODA + Toronto/Brampton/Kitchener [config](ingestion/config/), Pydantic [models](src/canadian_buildings/config/models.py), generated [schemas](contracts/), `dim_data_sources` [projection](src/canadian_buildings/config/projection.py), [contract gateway/DLQ](src/canadian_buildings/contracts/), [contract tests](tests/contracts/test_data_sources_contract.py). | **Contracts:** AST-aware CI/CD, virtual data environments, and live DLQ routing. |
-| **Synthetic data:** [fixtures](tests/fixtures/README.md), strict `USE_FIXTURES` [loader](src/canadian_buildings/config/fixtures.py), [synthetic guard](tests/ingest/test_offline_fixtures.py), isolated [producer](producer/README.md), v1 [contract](contracts/property_transactions.schema.json). | **Ingestion:** live dlt/StatCan/municipal adapters, Redpanda stream, and DLQ routing. |
+| **Contracts:** validated ODB/ODA + Toronto/Brampton/Kitchener [config](ingestion/config/), Pydantic [models](src/canadian_buildings/config/models.py), generated [schemas](contracts/), `dim_data_sources` [projection](src/canadian_buildings/config/projection.py), [contract gateway/DLQ](src/canadian_buildings/contracts/), [contract tests](tests/contracts/test_data_sources_contract.py). | **Contracts:** AST-aware CI/CD and virtual data environments. |
+| **Synthetic data:** [fixtures](tests/fixtures/README.md), strict `USE_FIXTURES` [loader](src/canadian_buildings/config/fixtures.py), [synthetic guard](tests/ingest/test_offline_fixtures.py), isolated [producer](producer/README.md), v1 [contract](contracts/property_transactions.schema.json). **Ingestion:** live [dlt/StatCan/municipal adapters](src/canadian_buildings/ingest/), the Redpanda [transactions consumer](src/canadian_buildings/ingest/transactions/), and Iceberg DLQ routing. | **Ingestion:** Dagster-scheduled runs and cloud deployment. |
 | **Storage:** Garage/Postgres 18/Lakekeeper [runbook](infra/README.md), scoped keys/TTL [Makefile](Makefile), [clients](src/canadian_buildings/lakehouse/clients.py), live [PyIceberg/DuckDB tests](tests/infra/live/). | **Transformation:** SQLMesh transformation layers on DuckDB, analytical Iceberg tables, and vector serving. |
 | **Guardrails:** [.gitignore](.gitignore), [.env.example](.env.example), [branch hooks](.githooks/pre-commit), [ticket format](docs/tickets.md), [PR template](.github/PULL_REQUEST_TEMPLATE.md), [sandbox toolchain](docs/agent_sandbox.md), [secret scanning/CI](docs/ci.md), [zero-PII guard](tests/ingest/test_offline_fixtures.py). | **Orchestration and serving:** Dagster, OpenLineage/Marquez, drift monitors, Soda/erasure/FinOps, LanceDB/Boring Semantic Layer (BSL), time-slider map. |
 
@@ -50,8 +52,10 @@ Local infrastructure runs from the host `.venv`: add `127.0.0.1 s3.local` to
 through `make infra-env`, `make infra-up`, `make infra-bootstrap`, and
 `make verify-infra`. `make infra-bootstrap-garage` covers the layout, buckets,
 scoped keys, and the `landing` TTL; `make infra-bootstrap-lakekeeper` initializes
-the server and registers the `warehouse` catalog; `make infra-bootstrap` runs both
-in order. `make verify-infra` is host-only and must not run inside `sbx`.
+the server and registers the `warehouse` catalog; `make infra-bootstrap` runs the
+selected profile's bootstraps in order: Garage and Lakekeeper for `storage`, then
+Redpanda for `streaming`. `make verify-infra` is host-only and must not run inside
+`sbx`.
 
 ## What this build demonstrates
 
@@ -130,15 +134,15 @@ ambiguous values, while `fixture_specs()` maps every enabled source in the
 ingestion config to a committed fixture.
 
 The fixture set covers StatCan ODB and ODA, the Toronto, Brampton, and Kitchener
-permit feeds, and the Track B synthetic transaction stream. Layout, formats, and
+permit feeds, and the synthetic transaction stream. Layout, formats, and
 synthetic policy are in [tests/fixtures/README.md](tests/fixtures/README.md); the
 transaction contract is
 [contracts/property_transactions.schema.json](contracts/property_transactions.schema.json)
 and the generator is [producer/README.md](producer/README.md).
 
 CI runs with synthetic fixtures and no external network calls. The `--offline`
-CLI flag is **not implemented yet**; it lands in Phase 2 with the ingestion
-adapters.
+CLI flag forces fixture mode and overrides `USE_FIXTURES=false`, so a live
+configuration cannot reach the network in an offline run.
 
 ### Zero-real-PII guarantee
 

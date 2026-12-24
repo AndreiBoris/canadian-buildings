@@ -14,7 +14,7 @@ shapes documented in
 | `municipal/toronto_building_permits.csv` | `toronto_building_permits` | CSV | Raw Toronto CKAN columns |
 | `municipal/brampton_building_permits.geojson` | `brampton_building_permits` | GeoJSON points | Raw Brampton ArcGIS columns |
 | `municipal/kitchener_building_permits.geojson` | `kitchener_building_permits` | GeoJSON points | Raw Kitchener ArcGIS columns |
-| `transactions/property_transactions.jsonl` | `property_transactions` | JSONL | Static Track B event fixtures |
+| `transactions/property_transactions.jsonl` | `property_transactions` | JSONL | Static transaction-stream event fixtures |
 
 ## Synthetic policy
 
@@ -31,12 +31,12 @@ No raw StatCan, municipal, or transaction records are sampled into these files.
 ODB descriptive metadata uses `..` placeholders to mirror StatCan's
 missing-value convention.
 
-## Track A vs Track B
+## Source ingest vs transaction stream
 
-Track A (StatCan and municipal) fixtures keep the raw upstream shape and do not
-add ingestion-envelope columns. Track B (`property_transactions`) includes
-`_data_origin`, `_source_id`, and `_batch_id` because they are part of the v1
-event contract.
+Source ingest (StatCan and municipal) fixtures keep the raw upstream shape and
+do not add ingestion-envelope columns. The transaction stream
+(`property_transactions`) includes `_data_origin`, `_source_id`, and `_batch_id`
+because they are part of the v1 event contract.
 
 ## Spatial cases
 
