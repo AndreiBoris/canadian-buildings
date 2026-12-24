@@ -30,7 +30,7 @@ EXPECTED_TABLES = {
     "brampton_building_permits": "brampton_permits_raw",
     "kitchener_building_permits": "kitchener_permits_raw",
 }
-# #100 adds the federal StatCan adapters to the built-in set, so CLI discovery
+# The federal StatCan adapters are in the built-in set, so CLI discovery
 # and no-source runs cover both producers.
 STATCAN_TABLES = {
     "statcan_oda_v1_on": "statcan_oda_raw",

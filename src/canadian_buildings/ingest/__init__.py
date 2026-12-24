@@ -1,6 +1,6 @@
 """Shared source ingest runtime for municipal and StatCan raw feeds.
 
-Adapters (``#99``/``#100``) register here and reuse one raw-Iceberg writer, one
+Adapters register here and reuse one raw-Iceberg writer, one
 ``landing/`` cache, one provenance envelope, and one offline-capable runner.
 """
 

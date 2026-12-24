@@ -1,6 +1,6 @@
 """Pluggable source ingest adapter interface.
 
-Municipal (``#99``) and StatCan (``#100``) adapters implement ``SourceAdapter``
+Municipal and StatCan adapters implement ``SourceAdapter``
 and register themselves; the shared runtime owns transport policy, landing
 caching, the provenance envelope, and the Iceberg write path.
 

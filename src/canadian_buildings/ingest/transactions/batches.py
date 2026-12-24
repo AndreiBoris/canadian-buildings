@@ -61,7 +61,7 @@ def split_batch(
     *,
     context: GatewayContext,
 ) -> tuple[list[PropertyTransactionV1], list[PropertyTransactionDlqV1]]:
-    """Route every event through the ``#101`` gateway in input order."""
+    """Route every event through the shared gateway in input order."""
     pass_rows: list[PropertyTransactionV1] = []
     dlq_rows: list[PropertyTransactionDlqV1] = []
     for event in raw_events:
