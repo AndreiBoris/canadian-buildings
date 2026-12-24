@@ -22,6 +22,7 @@ from canadian_buildings.ingest.iceberg_destination import (
     INGEST_NAMESPACE,
     build_raw_iceberg_destination,
 )
+from canadian_buildings.ingest.registry import register_adapter, registered_adapters
 from canadian_buildings.lakehouse.settings import LakehouseSettings
 
 FIXED_TIME = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
@@ -390,6 +391,27 @@ def test_list_sources_prints_json(
             "table": "alpha_raw",
         }
     ]
+
+
+def test_explicit_adapters_run_never_mutates_registry(
+    settings: LakehouseSettings,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sentinel = rows_adapter("registry_sentinel", [{"a": "1"}])
+    register_adapter(sentinel)
+
+    exit_code = _main(
+        ["--offline"],
+        settings,
+        FakeCatalog(),
+        tmp_path,
+        {"source": rows_adapter("source", [{"a": "1"}])},
+    )
+
+    capsys.readouterr()
+    assert exit_code == 0
+    assert registered_adapters() == {"registry_sentinel": sentinel}
 
 
 def test_cli_leaves_no_repo_state(

@@ -1,8 +1,9 @@
 """Pluggable source ingest adapter interface.
 
-Municipal and StatCan adapters implement ``SourceAdapter``
-and register themselves; the shared runtime owns transport policy, landing
-caching, the provenance envelope, and the Iceberg write path.
+Municipal and StatCan adapters implement ``SourceAdapter`` and are constructed
+by ``build_builtin_adapters`` and reconciled by ``sync_registry``; the shared
+runtime owns transport policy, landing caching, the provenance envelope, and the
+Iceberg write path.
 
 Adapters yield one ``AdapterBatch`` per upstream feed so a source that unions
 several feeds (Toronto Active + Cleared, ODB shards) can tag each row with its

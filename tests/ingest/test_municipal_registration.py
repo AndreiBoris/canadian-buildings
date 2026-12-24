@@ -9,18 +9,25 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+import yaml
 from tests.ingest.fakes import FakeCatalog, rows_adapter
 
-from canadian_buildings.config import load_ingestion_config
+from canadian_buildings.config import DEFAULT_CITIES_PATH, load_ingestion_config
 from canadian_buildings.config.models import ArcgisCity
+from canadian_buildings.ingest.builtin import build_builtin_adapters
 from canadian_buildings.ingest.cli import main
 from canadian_buildings.ingest.errors import IngestConfigError
 from canadian_buildings.ingest.iceberg_destination import (
     INGEST_NAMESPACE,
     build_raw_iceberg_destination,
 )
-from canadian_buildings.ingest.municipal import register_builtin_adapters
-from canadian_buildings.ingest.registry import register_adapter, registered_adapters
+from canadian_buildings.ingest.registry import (
+    register_adapter,
+    registered_adapters,
+    sync_registry,
+)
+from canadian_buildings.ingest.statcan import StatcanOdaAdapter
+from canadian_buildings.ingest.statcan.common import configured_csduids
 from canadian_buildings.lakehouse.settings import LakehouseSettings
 
 FIXED_TIME = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
@@ -70,31 +77,68 @@ def _run_cli(
     )
 
 
+def _sync(config: Any | None = None) -> None:
+    sync_registry(build_builtin_adapters(config or load_ingestion_config()))
+
+
 def test_load_ingestion_config_does_not_register_builtins() -> None:
     load_ingestion_config()
 
     assert registered_adapters() == {}
 
 
-def test_register_builtin_adapters_is_idempotent() -> None:
+def test_build_builtin_adapters_includes_enabled_sources() -> None:
     config = load_ingestion_config()
 
-    register_builtin_adapters(config)
-    register_builtin_adapters(config)
+    desired = build_builtin_adapters(config)
 
-    adapters = registered_adapters()
-    assert set(adapters) == set(EXPECTED_TABLES)
-    assert {source_id: adapter.spec().table_name for source_id, adapter in adapters.items()} == (
-        EXPECTED_TABLES
+    assert set(desired) == set(BUILTIN_TABLES)
+    assert {source_id: adapter.spec().table_name for source_id, adapter in desired.items()} == (
+        BUILTIN_TABLES
     )
+
+
+def test_build_builtin_adapters_omits_disabled_city() -> None:
+    config = copy.deepcopy(load_ingestion_config())
+    next(
+        city for city in config.cities if city.source_id == "brampton_building_permits"
+    ).enabled = False
+
+    desired = build_builtin_adapters(config)
+
+    assert set(desired) == set(BUILTIN_TABLES) - {"brampton_building_permits"}
+
+
+def test_builtin_adapters_expose_registration_keys() -> None:
+    desired = build_builtin_adapters(load_ingestion_config())
+
+    for adapter in desired.values():
+        assert callable(getattr(adapter, "registration_identity", None))
+        assert callable(getattr(adapter, "registration_key", None))
+
+
+def test_sync_registry_is_idempotent() -> None:
+    config = load_ingestion_config()
+
+    _sync(config)
+    before = registered_adapters()
+    _sync(config)
+    after = registered_adapters()
+
+    assert set(after) == set(BUILTIN_TABLES)
+    assert after == before
+    assert all(after[source_id] is before[source_id] for source_id in before)
 
 
 def test_conflicting_adapter_fails_closed() -> None:
     config = load_ingestion_config()
     register_adapter(rows_adapter("toronto_building_permits", [{"a": "1"}]))
+    before = registered_adapters()
 
     with pytest.raises(IngestConfigError, match="different configuration"):
-        register_builtin_adapters(config)
+        _sync(config)
+
+    assert registered_adapters() == before
 
 
 def test_conflict_on_later_city_does_not_partially_register() -> None:
@@ -103,7 +147,7 @@ def test_conflict_on_later_city_does_not_partially_register() -> None:
     before = registered_adapters()
 
     with pytest.raises(IngestConfigError, match="different configuration"):
-        register_builtin_adapters(config)
+        _sync(config)
 
     assert registered_adapters() == before
     assert set(registered_adapters()) == {"kitchener_building_permits"}
@@ -111,7 +155,8 @@ def test_conflict_on_later_city_does_not_partially_register() -> None:
 
 def test_changed_city_config_fails_closed() -> None:
     config = load_ingestion_config()
-    register_builtin_adapters(config)
+    _sync(config)
+    before = registered_adapters()
     changed = copy.deepcopy(config)
     brampton = next(
         city for city in changed.cities if city.source_id == "brampton_building_permits"
@@ -120,7 +165,58 @@ def test_changed_city_config_fails_closed() -> None:
     brampton.pagination.max_record_count += 1
 
     with pytest.raises(IngestConfigError, match="different configuration"):
-        register_builtin_adapters(changed)
+        _sync(changed)
+
+    assert registered_adapters() == before
+
+
+def test_disabled_city_is_unregistered() -> None:
+    config = load_ingestion_config()
+    _sync(config)
+    disabled = copy.deepcopy(config)
+    next(
+        city for city in disabled.cities if city.source_id == "brampton_building_permits"
+    ).enabled = False
+
+    _sync(disabled)
+
+    registry = registered_adapters()
+    assert "brampton_building_permits" not in registry
+    assert set(registry) == set(BUILTIN_TABLES) - {"brampton_building_permits"}
+    oda = registry["statcan_oda_v1_on"]
+    assert isinstance(oda, StatcanOdaAdapter)
+    assert oda.csduids == configured_csduids(disabled)
+
+
+def test_re_enabling_city_reregisters() -> None:
+    config = load_ingestion_config()
+    _sync(config)
+    disabled = copy.deepcopy(config)
+    next(
+        city for city in disabled.cities if city.source_id == "brampton_building_permits"
+    ).enabled = False
+    _sync(disabled)
+    assert "brampton_building_permits" not in registered_adapters()
+
+    _sync(config)
+
+    registry = registered_adapters()
+    assert "brampton_building_permits" in registry
+    oda = registry["statcan_oda_v1_on"]
+    assert isinstance(oda, StatcanOdaAdapter)
+    assert oda.csduids == configured_csduids(config)
+
+
+def test_removed_federal_source_is_unregistered() -> None:
+    config = load_ingestion_config()
+    _sync(config)
+    reduced = copy.deepcopy(config)
+    removed = reduced.federal_sources.pop()
+    _sync(reduced)
+
+    registry = registered_adapters()
+    assert removed.source_id not in registry
+    assert set(registry) == set(BUILTIN_TABLES) - {removed.source_id}
 
 
 def test_list_sources_discovers_builtins(
@@ -133,6 +229,45 @@ def test_list_sources_discovers_builtins(
     assert {source["source_id"]: source["table"] for source in payload["sources"]} == (
         BUILTIN_TABLES
     )
+
+
+def test_list_sources_with_disabled_city_omits_it(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    disabled_id = "brampton_building_permits"
+    cities = yaml.safe_load(DEFAULT_CITIES_PATH.read_text(encoding="utf-8"))
+    next(city for city in cities["cities"] if city["source_id"] == disabled_id)["enabled"] = False
+    disabled_cities_path = tmp_path / "cities.yaml"
+    disabled_cities_path.write_text(
+        yaml.safe_dump(cities, sort_keys=False),
+        encoding="utf-8",
+    )
+    disabled_config = load_ingestion_config(cities_path=disabled_cities_path)
+
+    first_exit = main(
+        ["--list-sources"],
+        environ={},
+        adapters=None,
+        config=load_ingestion_config(),
+        settings=None,
+    )
+    first_payload = json.loads(capsys.readouterr().out)
+    assert first_exit == 0
+    assert disabled_id in {source["source_id"] for source in first_payload["sources"]}
+
+    second_exit = main(
+        ["--list-sources"],
+        environ={},
+        adapters=None,
+        config=disabled_config,
+        settings=None,
+    )
+    second_payload = json.loads(capsys.readouterr().out)
+    source_ids = {source["source_id"] for source in second_payload["sources"]}
+    assert second_exit == 0
+    assert disabled_id not in source_ids
+    assert source_ids == set(BUILTIN_TABLES) - {disabled_id}
 
 
 def test_list_sources_with_explicit_adapters_does_not_register_builtins(

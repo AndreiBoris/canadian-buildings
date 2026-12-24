@@ -1,10 +1,12 @@
 """Shared source ingest runtime for municipal and StatCan raw feeds.
 
-Adapters register here and reuse one raw-Iceberg writer, one
+Built-in adapters are constructed declaratively and reconciled by
+``sync_registry``; every adapter reuses one raw-Iceberg writer, one
 ``landing/`` cache, one provenance envelope, and one offline-capable runner.
 """
 
 from .adapters import AdapterBatch, AdapterContext, SourceAdapter, SourceSpec
+from .builtin import build_builtin_adapters
 from .envelope import (
     ENVELOPE_COLUMNS,
     ENVELOPE_FIELDS,
@@ -39,14 +41,12 @@ from .municipal import (
     CkanStaticCsvAdapter,
     build_adapter,
     municipal_table_name,
-    register_builtin_adapters,
 )
-from .registry import get_adapter, register_adapter, registered_adapters
+from .registry import get_adapter, register_adapter, registered_adapters, sync_registry
 from .runner import RunSummary, SourceResult, new_batch_id, run_sources, utcnow
 from .statcan import (
     StatcanOdaAdapter,
     StatcanOdbAdapter,
-    register_statcan_adapters,
     statcan_table_name,
 )
 
@@ -83,6 +83,7 @@ __all__ = [
     "StatcanOdbAdapter",
     "apply_envelope",
     "build_adapter",
+    "build_builtin_adapters",
     "build_raw_iceberg_destination",
     "default_pipelines_dir",
     "ensure_dlt_runtime_env",
@@ -92,13 +93,12 @@ __all__ = [
     "municipal_table_name",
     "new_batch_id",
     "register_adapter",
-    "register_builtin_adapters",
-    "register_statcan_adapters",
     "registered_adapters",
     "resolve_data_mode",
     "resolve_pipelines_dir",
     "run_sources",
     "statcan_table_name",
+    "sync_registry",
     "utcnow",
     "write_rows",
 ]

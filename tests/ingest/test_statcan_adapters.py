@@ -39,11 +39,12 @@ from canadian_buildings.ingest import (
     AdapterContext,
     HttpClient,
     LandingCache,
+    build_builtin_adapters,
     build_raw_iceberg_destination,
     http_policy,
-    register_statcan_adapters,
     registered_adapters,
     run_sources,
+    sync_registry,
 )
 from canadian_buildings.ingest.cli import main
 from canadian_buildings.ingest.errors import IngestConfigError, SourceFormatError
@@ -823,11 +824,16 @@ def test_corrupt_gpkg_cleans_up_its_temp_directory(
 def test_registry_covers_every_configured_federal_source() -> None:
     config = load_ingestion_config()
 
-    register_statcan_adapters(config)
-    register_statcan_adapters(config)
+    sync_registry(build_builtin_adapters(config))
+    sync_registry(build_builtin_adapters(config))
 
-    registered = registered_adapters()
-    assert set(registered) == {source.source_id for source in config.federal_sources}
+    federal_ids = {source.source_id for source in config.federal_sources}
+    registered = {
+        source_id: adapter
+        for source_id, adapter in registered_adapters().items()
+        if source_id in federal_ids
+    }
+    assert set(registered) == federal_ids
     for source in config.federal_sources:
         spec = registered[source.source_id].spec()
         assert spec.source_url == source.landing_url
@@ -837,12 +843,15 @@ def test_registry_covers_every_configured_federal_source() -> None:
 
 def test_changed_federal_config_fails_closed() -> None:
     config = load_ingestion_config()
-    register_statcan_adapters(config)
+    sync_registry(build_builtin_adapters(config))
+    before = registered_adapters()
     changed = copy.deepcopy(config)
     changed.federal_sources[0].version = "99.0"
 
     with pytest.raises(IngestConfigError, match="different configuration"):
-        register_statcan_adapters(changed)
+        sync_registry(build_builtin_adapters(changed))
+
+    assert registered_adapters() == before
 
 
 def test_no_enabled_city_fails_closed() -> None:
@@ -851,7 +860,7 @@ def test_no_enabled_city_fails_closed() -> None:
         city.enabled = False
 
     with pytest.raises(IngestConfigError, match="at least one enabled city"):
-        register_statcan_adapters(config)
+        build_builtin_adapters(config)
 
 
 def test_cli_list_sources_reports_both_statcan_tables(
