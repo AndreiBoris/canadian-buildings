@@ -40,7 +40,7 @@ The versions, download URLs, CRS, and licence metadata above are codified in
 
 The source ingest adapters under `src/canadian_buildings/ingest/statcan/` consume
 those entries directly: the ODB adapter reads all three Ontario shards, the ODA
-adapter reads the single Ontario zip, both keep source values verbatim and
+adapter reads the single Ontario zip, both keep attribute values verbatim and
 filter rows to the enabled city `csduid`s, and ODB geometry is stored as
 `MULTIPOLYGON Z` WKT in `geom_wkt` (decoded with `shapely`, without the GDAL
 stack).
