@@ -24,9 +24,10 @@ from canadian_buildings.env_file import resolve_environ
 
 KAFKA_BOOTSTRAP_SERVERS_DEFAULT: Final = "127.0.0.1:19092"
 PROPERTY_TRANSACTIONS_TOPIC: Final = "property_transactions"
-# The default group name is a stable external identifier: renaming it would
-# reset committed offsets for every existing consumer.
-CONSUMER_GROUP_DEFAULT: Final = "canadian-buildings-track-b"
+# The default group name is a stable external identifier: renaming it resets
+# committed offsets for every existing consumer. This rename happens before
+# real transaction data or Phase 3 binds to the group; do not rename again.
+CONSUMER_GROUP_DEFAULT: Final = "canadian-buildings-transactions"
 
 ENV_KAFKA_BOOTSTRAP_SERVERS: Final = "STREAMING_KAFKA_BOOTSTRAP_SERVERS"
 ENV_CONSUMER_GROUP: Final = "STREAMING_CONSUMER_GROUP"

@@ -260,7 +260,9 @@ same explicit `--env-file` or unset stale exports first.
 `STREAMING_KAFKA_BOOTSTRAP_SERVERS` and `STREAMING_CONSUMER_GROUP` are
 non-secret defaults, not managed secrets. `make infra-env` appends them from
 `.env.example` when missing but never generates or rotates them. Blank values
-fall back to `127.0.0.1:19092` and `canadian-buildings-track-b`.
+fall back to `127.0.0.1:19092` and `canadian-buildings-transactions`.
+Updating `.env.example` does not rewrite an already-pinned value in an existing
+env file; edit or remove the key to adopt a new default.
 
 `make infra-env` is merge-only: existing non-placeholder values are preserved,
 missing template keys are appended, and the file is written atomically with
