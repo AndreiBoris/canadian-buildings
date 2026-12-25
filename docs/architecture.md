@@ -145,6 +145,12 @@ column names. ODB geometry is stored as WKT in
 `ingest_source.statcan_odb_raw.geom_wkt`. Both transaction stream inputs — the Redpanda
 stream and the backfill Parquet — pass through the same contract gateway.
 
+**Stable identifiers.** The Kafka topic and consumer group, Iceberg namespaces
+and tables, envelope columns, buckets, scoped roles, catalog name, contract
+version, and dlt destination/pipeline/state names become migrations once real
+data is written. The frozen values and the change rule live in
+[`roadmap.md` §3 Stable external identifiers](roadmap.md#stable-external-identifiers).
+
 ## Spatial & Temporal Entity Sketch
 
 ```mermaid

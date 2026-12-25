@@ -245,6 +245,77 @@ annotation; `pii: true` is the Iceberg/OpenLineage tag written from it.
 - Pydantic models are the single source of truth. `make contracts` regenerates
   the committed `contracts/*.schema.json`; do not hand-edit those files.
 
+### Stable external identifiers
+
+These identifiers are written into Kafka, Iceberg, and dlt state. They are
+frozen at the first real write; before that a rename is still allowed, but it
+is a reviewed ticket, not a drive-by edit.
+
+The first real write is the first real source object written to `landing/` or
+`serving/`, the first `_data_origin=real` row written to a raw source table in
+`warehouse/`, or the first message published to (or pass/DLQ row or
+consumer-group offset committed from) `property_transactions` on a
+non-disposable broker/environment. Disposable local Compose stacks running
+synthetic or chaos data do not trigger the freeze (`property_transactions` is a
+synthetic/chaos stream, not `_data_origin=real`).
+
+| Identifier | Frozen value | Home |
+| --- | --- | --- |
+| Kafka topic | `property_transactions` | `src/canadian_buildings/streaming/settings.py:26` (`PROPERTY_TRANSACTIONS_TOPIC`), `producer/stream.py:26` (`DEFAULT_TOPIC`) |
+| Consumer group | `canadian-buildings-transactions` | `src/canadian_buildings/streaming/settings.py:30` (`CONSUMER_GROUP_DEFAULT`; freeze note `:27-29`), `.env.example:34` (`STREAMING_CONSUMER_GROUP`) |
+| Raw-source namespace | `ingest_source` | `src/canadian_buildings/ingest/iceberg_destination.py:34` (`INGEST_NAMESPACE`) |
+| Transaction namespace | `ingest_transactions` | `src/canadian_buildings/ingest/transactions/schemas.py:34` (`NAMESPACE`) |
+| Municipal raw tables | `toronto_permits_raw`, `brampton_permits_raw`, `kitchener_permits_raw` | `src/canadian_buildings/ingest/municipal/common.py:8-10` (`municipal_table_name`), `ingestion/config/cities.yaml:4` (`toronto`), `ingestion/config/cities.yaml:48` (`brampton`), `ingestion/config/cities.yaml:83` (`kitchener`); editing a `city_slug` renames the frozen table |
+| Federal raw tables | `statcan_odb_raw`, `statcan_oda_raw` | `src/canadian_buildings/ingest/statcan/common.py:15-16` (`TABLES`) |
+| Pass table | `property_transactions` | `src/canadian_buildings/ingest/transactions/schemas.py:35` (`PASS_TABLE_NAME`) |
+| DLQ table | `dlq_property_transactions` | `src/canadian_buildings/ingest/transactions/schemas.py:36` (`DLQ_TABLE_NAME`) |
+| Envelope columns | `_ingested_at`, `_source_url`, `_source_id`, `_batch_id`, `_city`, `_data_origin` | `src/canadian_buildings/ingest/envelope.py:23-32` (`ENVELOPE_FIELDS`) |
+| `_data_origin` values | `real`, `synthetic`, `chaos` | `src/canadian_buildings/config/provenance.py:11` (`DataOrigin`) |
+| Non-real `_source_id` values | `producer_stream`, `producer_backfill`, `chaos_injector`, `synthetic_fixture` | `producer/generator.py:19-20` (`SOURCE_ID_STREAM`, `SOURCE_ID_BACKFILL`), `producer/chaos.py:23` (`CHAOS_SOURCE_ID`), `src/canadian_buildings/ingest/transactions/cli.py:61-63` (`STREAM_SOURCE_ID`, `BACKFILL_SOURCE_ID`, `OFFLINE_SOURCE_ID`) |
+| Buckets | `landing`, `warehouse`, `serving` | `src/canadian_buildings/lakehouse/settings.py:30-32` (`BUCKET_LANDING`, `BUCKET_WAREHOUSE`, `BUCKET_SERVING`) |
+| Scoped roles | `landing_rw`, `warehouse_rw`, `serving_rw` | `src/canadian_buildings/lakehouse/settings.py:57` (`RUNTIME_ROLES`) |
+| Catalog name | `warehouse` | `src/canadian_buildings/lakehouse/settings.py:240` (`LAKEHOUSE_CATALOG_WAREHOUSE` default), `src/canadian_buildings/lakehouse/settings.py:31` (`BUCKET_WAREHOUSE` literal), `.env.example:28` (`LAKEHOUSE_CATALOG_WAREHOUSE`) |
+| Contract version | `property_transactions.v1` | `src/canadian_buildings/contracts/dlq.py:14-15` (`CONTRACT_VERSION`) |
+| dlt destination | `lakekeeper_iceberg_raw` | `src/canadian_buildings/ingest/iceberg_destination.py:38` (`_DESTINATION_NAME`) |
+| dlt pipeline names | `source_<source_id>` | `src/canadian_buildings/ingest/runner.py:254` (`pipeline_name=f"source_{spec.source_id}"`) |
+| dlt state root | `CANADIAN_BUILDINGS_PIPELINES_DIR` | `src/canadian_buildings/ingest/iceberg_destination.py:35` (`PIPELINES_DIR_ENV`) |
+
+`src/canadian_buildings/ingest/transactions/cli.py:61-63` mirrors the `producer/`
+literals because `src/` may not import `producer/`. Real `_source_id` values
+(see the §2 provenance table and `ingestion/config/*.yaml`) follow the same rule:
+they populate both `_source_id` and the `source_<source_id>` dlt pipeline name,
+so renaming one is a migration.
+
+`BUCKET_WAREHOUSE` (`src/canadian_buildings/lakehouse/settings.py:31`) supplies
+the default for `LAKEHOUSE_CATALOG_WAREHOUSE`
+(`src/canadian_buildings/lakehouse/settings.py:240`), so renaming the
+`warehouse` bucket also changes default catalog resolution unless
+`LAKEHOUSE_CATALOG_WAREHOUSE` is set explicitly or the coupling is removed.
+
+**Change rule.** After the first real write, changing any value in this table
+needs a migration ticket that names the mechanism — such as:
+
+- **Iceberg namespace or table:** catalog/table rewrite and reader swap.
+- **Kafka topic or consumer group:** dual-write/drain, or a consumer-group
+  offset reset.
+- **Bucket:** object copy plus rewriting embedded Iceberg `s3://`
+  metadata/manifest paths (or recreating/rewriting tables into the new bucket)
+  and updating Lakekeeper/client settings before retiring the old bucket;
+  re-registering a table pointer alone does not rewrite internal `s3://`
+  manifest URIs.
+- **Scoped role:** IAM/policy creation, credential/secret cutover (including
+  Lakekeeper warehouse credentials for `warehouse_rw`), and old-role revocation;
+  no S3 object copy.
+- **Catalog name:** Lakekeeper catalog registration and client-setting cutover;
+  no S3 object copy.
+- **dlt destination, pipeline, or state root:** dlt state migration or
+  re-pointing; renaming a pipeline orphans its state.
+
+Every migration ticket names its rollback path. A pull request that edits a
+constant and this table together is not a migration. This table is authoritative
+over the §2 provenance examples for `_data_origin` and non-real `_source_id`
+values; `ingestion/config/*.yaml` is authoritative for real `_source_id` values.
+
 ## 4. Phase 0 — Repository hygiene, city discovery, and dev bootstrap
 
 ### Stack
