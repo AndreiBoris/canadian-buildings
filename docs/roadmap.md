@@ -48,7 +48,7 @@ allows safe LLM-driven exploration of areas and timelines.
 ### Domain-named schemas and selective materialization
 
 Schemas follow domain and contract boundaries instead of physical
-bronze/silver/gold tiers: `ingest_municipal`, `ingest_transactions`,
+bronze/silver/gold tiers: `ingest_source`, `ingest_transactions`,
 `core_spatial`, and `mart_analytics`.
 
 Heavy compute boundaries are materialized physically:
@@ -202,7 +202,7 @@ configuration.
 | Phase / consumer | Scoped keys | Notes |
 | --- | --- | --- |
 | Phase 2 source ingest — bulk static archives (StatCan ODB/ODA, Toronto CSV) | `landing_rw` and `warehouse_rw` | `landing_rw` caches the archive; the same source ingest loader writes raw Iceberg with `warehouse_rw`. |
-| Phase 2 source ingest — paginated ArcGIS REST (Brampton, Kitchener) | `warehouse_rw` | Direct `dlt` writes to `ingest_municipal.*`; no landing object. |
+| Phase 2 source ingest — paginated ArcGIS REST (Brampton, Kitchener) | `warehouse_rw` | Direct `dlt` writes to `ingest_source.*`; no landing object. |
 | Phase 2 transaction stream (consumer) and Phase 3 (SQLMesh/DuckDB) | `warehouse_rw` | No landing or serving access. |
 | Phase 6 (LanceDB) and Phase 7 (`.pmtiles`) | `serving_rw` for writes, `warehouse_rw` for reads | LanceDB's Rust `object_store` also needs `AWS_ALLOW_HTTP=true`, path-style access, and region `garage` from the shared settings. |
 
@@ -409,11 +409,11 @@ enabled. The transport split is:
   download with conditional `ETag`/`Last-Modified`, cache in `landing/`
   (`landing_rw`), then load raw Iceberg with `warehouse_rw`.
 - **Paginated REST** — Brampton and Kitchener ArcGIS pages write directly via
-  `dlt` into `ingest_municipal.*` with `warehouse_rw`; there is no per-page
+  `dlt` into `ingest_source.*` with `warehouse_rw`; there is no per-page
   landing object.
 
-Raw tables are `ingest_municipal.<city>_permits_raw`,
-`ingest_municipal.statcan_odb_raw`, and `ingest_municipal.statcan_oda_raw`.
+Raw tables are `ingest_source.<city>_permits_raw`,
+`ingest_source.statcan_odb_raw`, and `ingest_source.statcan_oda_raw`.
 ODB unions all Ontario shards before `csduid` filtering; raw `id` remains `id`
 and is aliased to `odb_id` in Phase 3; the upstream `source_id` column is
 preserved and is distinct from the `_source_id` envelope. ODB geometry is stored

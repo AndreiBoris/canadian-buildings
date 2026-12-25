@@ -31,7 +31,7 @@ from .adapters import AdapterBatch
 from .envelope import ENVELOPE_COLUMNS, EnvelopeContext, apply_envelope
 from .errors import DestinationError, IngestConfigError, IngestError
 
-INGEST_NAMESPACE: Final = "ingest_municipal"
+INGEST_NAMESPACE: Final = "ingest_source"
 PIPELINES_DIR_ENV: Final = "CANADIAN_BUILDINGS_PIPELINES_DIR"
 PROJECT_ROOT: Final = Path(__file__).resolve().parents[3]
 

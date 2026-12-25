@@ -70,7 +70,7 @@ flowchart TB
             direction TB
             subgraph PRE_WALL["Pre-Wall Zone (Contains Real & Synthetic PII)"]
                 direction LR
-                ING_MUN["ingest_municipal.*<br/>(Per-City Raw Permits + statcan_odb_raw / statcan_oda_raw)<br/>dlt naming=direct; schema evolution"]:::pii
+                ING_SRC["ingest_source.*<br/>(Per-City Raw Permits + statcan_odb_raw / statcan_oda_raw)<br/>dlt naming=direct; schema evolution"]:::pii
                 ING_TX["ingest_transactions.property_transactions<br/>(Pydantic-validated typed Iceberg; pii: true tags)"]:::pii
                 DLQ["ingest_transactions.dlq_property_transactions<br/>(Error-Envelope Quarantine)"]:::pii
             end
@@ -84,7 +84,7 @@ flowchart TB
                 FINOPS["system_finops<br/>(Compute, Scan & Token Cost)"]:::infra
             end
 
-            ING_MUN & ING_TX --> PII_WALL
+            ING_SRC & ING_TX --> PII_WALL
             PII_WALL --> CORE
             CORE --> MART
         end
@@ -97,8 +97,8 @@ flowchart TB
     end
 
     DLT -- "bulk archives (ETag cache)" --> RAW_FILES
-    RAW_FILES -- "dlt load" --> ING_MUN
-    DLT -- "REST pages (direct)" --> ING_MUN
+    RAW_FILES -- "dlt load" --> ING_SRC
+    DLT -- "REST pages (direct)" --> ING_SRC
     GATE -- "Pass" --> ING_TX
     GATE -- "Fail" --> DLQ
 
@@ -140,9 +140,9 @@ flowchart TB
 Source ingest splits by transport: bulk static archives (StatCan ODB/ODA, Toronto
 CSV) cache in `landing/` with `ETag`/`Last-Modified` and then load through
 `dlt`; Brampton and Kitchener ArcGIS REST pages write directly to
-`ingest_municipal.*`. Both paths use `dlt` `naming="direct"` and preserve raw
+`ingest_source.*`. Both paths use `dlt` `naming="direct"` and preserve raw
 column names. ODB geometry is stored as WKT in
-`ingest_municipal.statcan_odb_raw.geom_wkt`. Both transaction stream inputs — the Redpanda
+`ingest_source.statcan_odb_raw.geom_wkt`. Both transaction stream inputs — the Redpanda
 stream and the backfill Parquet — pass through the same contract gateway.
 
 ## Spatial & Temporal Entity Sketch
@@ -156,11 +156,11 @@ flowchart TB
 
     subgraph RAW_ENT["1. Ingestion Entities (Pre-PII Wall)"]
         direction LR
-        P_RAW["<b>ingest_municipal.&lt;city&gt;_permits_raw</b><br/>raw source-cased columns preserved<br/>(e.g., PERMIT_NUM, REVISION_NUM)<br/>STREET_* / BUILDER_NAME [PII]<br/>APPLICATION_DATE, ISSUED_DATE, COMPLETED_DATE<br/>STATUS, WORK, EST_CONST_COST, DESCRIPTION<br/>native_geom (optional)<br/>_city, _source_id, _batch_id, _data_origin<br/>(canonical aliases in Phase 3)"]:::raw
+        P_RAW["<b>ingest_source.&lt;city&gt;_permits_raw</b><br/>raw source-cased columns preserved<br/>(e.g., PERMIT_NUM, REVISION_NUM)<br/>STREET_* / BUILDER_NAME [PII]<br/>APPLICATION_DATE, ISSUED_DATE, COMPLETED_DATE<br/>STATUS, WORK, EST_CONST_COST, DESCRIPTION<br/>native_geom (optional)<br/>_city, _source_id, _batch_id, _data_origin<br/>(canonical aliases in Phase 3)"]:::raw
 
-        ODA["<b>ingest_municipal.statcan_oda_raw</b><br/>raw columns: street_no, str_name, str_type, str_dir<br/>latitude, longitude, csduid<br/>(Phase 3 derives norm_street_key)"]:::raw
+        ODA["<b>ingest_source.statcan_oda_raw</b><br/>raw columns: street_no, str_name, str_type, str_dir<br/>latitude, longitude, csduid<br/>(Phase 3 derives norm_street_key)"]:::raw
 
-        ODB["<b>ingest_municipal.statcan_odb_raw</b><br/>raw PK: id; csduid filter key<br/>geom_wkt VARCHAR (WKT MULTIPOLYGON Z, EPSG:3347)<br/>upstream source_id preserved; odb_id is Phase 3 alias<br/>(Empty '..' metadata cols retained)"]:::raw
+        ODB["<b>ingest_source.statcan_odb_raw</b><br/>raw PK: id; csduid filter key<br/>geom_wkt VARCHAR (WKT MULTIPOLYGON Z, EPSG:3347)<br/>upstream source_id preserved; odb_id is Phase 3 alias<br/>(Empty '..' metadata cols retained)"]:::raw
 
         TX_RAW["<b>ingest_transactions.property_transactions</b><br/>PK: transaction_id | FK: odb_id<br/>status (LISTED->CONDITIONAL->CLOSED->REGISTERED)<br/>sale_price_cad, event_ts<br/>owner_id [PII], grantors[].name [PII], grantees[].name/email [PII]<br/>encumbrances[]<br/>deed_covenants_or_notes, _source_id, _data_origin, _batch_id"]:::raw
     end
