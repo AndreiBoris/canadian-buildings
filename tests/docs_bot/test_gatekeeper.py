@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -59,24 +61,35 @@ def _git(repo: Path, *args: str) -> None:
     )
 
 
+def _write_base_file(path: Path, text: str) -> None:
+    """Write a base fixture file with the mode a normal checkout produces.
+
+    Fixture files must not inherit the caller's umask: ``make pre-pr`` exports
+    ``umask 077`` for log privacy, but the gatekeeper requires base docs at
+    0644, so a umask-derived 0600 fails only inside pre-pr.
+    """
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o644)
+
+
 def _make_base(tmp_path: Path) -> Path:
     base = tmp_path / "base"
     base.mkdir()
     (base / "docs").mkdir()
     (base / "src").mkdir()
-    (base / "docs" / "fact.md").write_text(
+    _write_base_file(
+        base / "docs" / "fact.md",
         "---\ndoc_authority: fact\n---\n# Fact\n\nVersion 1.\n",
-        encoding="utf-8",
     )
-    (base / "docs" / "intent.md").write_text(
+    _write_base_file(
+        base / "docs" / "intent.md",
         "---\ndoc_authority: intent\n---\n# Intent\n\nDesign target.\n",
-        encoding="utf-8",
     )
-    (base / "AGENTS.md").write_text(
+    _write_base_file(
+        base / "AGENTS.md",
         "---\ndoc_authority: intent\n---\n# Agents\n",
-        encoding="utf-8",
     )
-    (base / "src" / "code.py").write_text("print('x')\n", encoding="utf-8")
+    _write_base_file(base / "src" / "code.py", "print('x')\n")
     _git(base, "init")
     _git(base, "config", "user.email", "test@example.com")
     _git(base, "config", "user.name", "Test")
@@ -98,6 +111,16 @@ def _check(base: Path, candidate: Path, limits: Limits | None = None):
     return check_tree(base, candidate, limits or Limits())
 
 
+@pytest.fixture
+def restrictive_umask() -> Iterator[None]:
+    """Run a test under the umask ``make pre-pr`` exports, then restore it."""
+    previous = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
 def test_fact_edit_passes_and_applies(tmp_path: Path) -> None:
     base = _make_base(tmp_path)
     candidate = _copy_candidate(base, tmp_path)
@@ -116,6 +139,23 @@ def test_fact_edit_passes_and_applies(tmp_path: Path) -> None:
     assert applied == ["docs/fact.md"]
     assert "Version 2." in (base / "docs" / "fact.md").read_text()
     assert (base / "docs" / "fact.md").stat().st_mode & 0o777 == 0o644
+
+
+@pytest.mark.usefixtures("restrictive_umask")
+def test_fact_edit_passes_under_restrictive_umask(tmp_path: Path) -> None:
+    base = _make_base(tmp_path)
+    candidate = _copy_candidate(base, tmp_path)
+    fact = candidate / "docs" / "fact.md"
+    fact.write_text(
+        fact.read_text(encoding="utf-8").replace("Version 1.", "Version 2."),
+        encoding="utf-8",
+    )
+
+    result = _check(base, candidate)
+
+    assert result.ok, result.violations
+    assert [file.path for file in result.files] == ["docs/fact.md"]
+    assert stat.S_IMODE((base / "docs" / "fact.md").stat().st_mode) == 0o644
 
 
 def test_intent_edit_fails(tmp_path: Path) -> None:
@@ -206,7 +246,7 @@ def test_front_matter_extra_key_fails(tmp_path: Path) -> None:
 
 def test_missing_authority_fails(tmp_path: Path) -> None:
     base = _make_base(tmp_path)
-    (base / "docs" / "plain.md").write_text("# Plain\n\nText.\n", encoding="utf-8")
+    _write_base_file(base / "docs" / "plain.md", "# Plain\n\nText.\n")
     _git(base, "add", ".")
     _git(base, "commit", "-m", "plain")
     candidate = _copy_candidate(base, tmp_path)
@@ -246,11 +286,11 @@ def test_symlink_fails(tmp_path: Path) -> None:
 def test_per_file_deletion_limit(tmp_path: Path) -> None:
     base = _make_base(tmp_path)
     long_doc = base / "docs" / "long.md"
-    long_doc.write_text(
+    _write_base_file(
+        long_doc,
         "---\ndoc_authority: fact\n---\n# Long\n\n"
         + "\n".join(f"line {index}" for index in range(100))
         + "\n",
-        encoding="utf-8",
     )
     _git(base, "add", ".")
     _git(base, "commit", "-m", "long")
