@@ -208,7 +208,7 @@ The adapter skips disabled feeds before making any HTTP request, so the default
 run resolves and downloads only Active and Cleared. Enabling `historical` adds
 a third feed whose rows carry the archive `_source_url`; Phase 3 can use that
 URL to deduplicate archive rows against Cleared. The archive is not downloaded
-or committed by this repository.
+by the default run and is not committed by this repository.
 
 Static CSV metadata observed on 2026-12-04:
 
